@@ -13,6 +13,9 @@ const contractsRoutes = require('./contractsRoutes');
 const templatesRoutes = require('./templatesRoutes');
 const scrapingRoutes = require('./scrapingRoutes');
 const calculateRoutes = require('./calculateRoutes');
+const liquidationRoutes = require('./liquidationRoutes');
+const dashboardRoutes   = require('./dashboardRoutes');
+const lreRoutes         = require('./lreRoutes');
 
 module.exports = (app, upload) => {
     userRoutes(app, upload);
@@ -30,4 +33,7 @@ module.exports = (app, upload) => {
     templatesRoutes(app);
     scrapingRoutes(app);
     calculateRoutes(app);
+    liquidationRoutes(app);
+    dashboardRoutes(app);
+    lreRoutes(app);
 };

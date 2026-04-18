@@ -18,7 +18,13 @@ const index = async (request, response) => {
     try {
         const users = await UserPersonalInfo.query()
             .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod.company]')
-            .whereNull('deleted_at');
+            .whereNull('user_personal_info.deleted_at')
+            .select(
+                'user_personal_info.*',
+                request.db.raw(
+                    '(SELECT COUNT(*) FROM payroll_templates WHERE payroll_templates.user_personal_info_id = user_personal_info.id AND payroll_templates.deleted_at IS NULL) as has_template'
+                )
+            );
         return response.status(200).json({
             success: true,
             message: 'List of users!',

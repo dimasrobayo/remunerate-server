@@ -93,7 +93,6 @@ const update = async (request, response) => {
             });
         }
 
-        console.log(formData);
         // Actualizar el registro del contrato con los datos proporcionados
         const updatedContract = await ContractsEmployee.query()
             .patchAndFetchById(id, {...formData});

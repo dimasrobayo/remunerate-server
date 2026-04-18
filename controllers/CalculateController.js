@@ -1,42 +1,80 @@
-const PayrollTemplate = require('../models/PayrollTemplate');
+const PayrollTemplate   = require('../models/PayrollTemplate');
+const UserPersonalInfo  = require('../models/UserPersonalInfo');
+const ContractsEmployee = require('../models/ContractsEmployee');
+const GeneralValues     = require('../models/GeneralValues');
+const Institutions      = require('../models/Institutions');
+const { calculatePayroll } = require('../utils/calculateEngine');
 
-/**
- * Controller function to handle calculate liquidation.
- * 
- * @param {Object} request The request object from Express.
- * @param {Object} response The response object from Express.
- * @returns {Promise<void>} Promise indicating the completion of the function.
- */
 const liquidation = async (request, response) => {
     try {
         const { userId } = request.body;
 
-        const payrollTemplate = await PayrollTemplate.query()
-        .where('user_personal_info_id', userId)
-        .withGraphFetched('[sysConcept.remunerationBook.typeLRE, payrollTemplateType]');
-
-        if (!payrollTemplate) {
-            return response.status(404).json({
-            success: false,
-            message: 'Calculate Liquidation not found.'
-            });
+        if (!userId) {
+            return response.status(400).json({ success: false, message: 'userId es requerido.' });
         }
 
-        console.log('conceptsEmployeer' + JSON.stringify(payrollTemplate, null, 2));
+        // Cargar todos los datos necesarios en paralelo
+        const [employee, contract, generalValues] = await Promise.all([
+            UserPersonalInfo.query()
+                .findById(userId)
+                .withGraphFetched('[payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook], healthPension]'),
+            ContractsEmployee.query()
+                .where('user_personal_info_id', userId)
+                .whereNull('deleted_at')
+                .orderBy('created_at', 'desc')
+                .first(),
+            GeneralValues.query().whereNull('deleted_at').orderBy('id', 'desc').first(),
+        ]);
+
+        if (!employee) {
+            return response.status(404).json({ success: false, message: 'Empleado no encontrado.' });
+        }
+
+        // Cargar AFP e ISAPRE del empleado
+        const [afpInstitution, saludInstitution] = await Promise.all([
+            employee.healthPension?.afp_box
+                ? Institutions.query().findById(employee.healthPension.afp_box)
+                : Promise.resolve(null),
+            employee.healthPension?.isapre_health
+                ? Institutions.query().findById(employee.healthPension.isapre_health)
+                : Promise.resolve(null),
+        ]);
+
+        // Calcular montos
+        const calculatedTemplates = calculatePayroll(
+            employee.payrollTemplates || [],
+            contract,
+            employee.healthPension,
+            generalValues,
+            afpInstitution,
+            saludInstitution
+        );
 
         return response.status(200).json({
             success: true,
-            message: 'Calculate Liquidation retrieved successfully.',
-            data: payrollTemplate
+            message: 'Liquidación calculada exitosamente.',
+            data: {
+                employee: {
+                    id: employee.id,
+                    name: employee.name,
+                    lastname: employee.lastname,
+                    mother_lastname: employee.mother_lastname,
+                    document_number: employee.document_number,
+                },
+                contract,
+                generalValues,
+                afpInstitution,
+                saludInstitution,
+                payrollTemplates: calculatedTemplates,
+            }
         });
     } catch (error) {
         return response.status(500).json({
             success: false,
-            message: 'Error retrieving Calculate Liquidation.',
+            message: 'Error al calcular la liquidación.',
             error: error.message
         });
     }
 };
-module.exports = {
-    liquidation
-};
+
+module.exports = { liquidation };

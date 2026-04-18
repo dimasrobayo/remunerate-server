@@ -1,9 +1,12 @@
 const { transaction } = require('objection');
-const PayrollTemplate = require('../models/PayrollTemplate');
-const UserPersonalInfo = require('../models/UserPersonalInfo');
+const PayrollTemplate   = require('../models/PayrollTemplate');
+const UserPersonalInfo  = require('../models/UserPersonalInfo');
 const PayrollTemplateType = require('../models/PayrollTemplateType');
-const Concept = require('../models/Concepts');
-const { json } = require('express');
+const Concept           = require('../models/Concepts');
+const ContractsEmployee = require('../models/ContractsEmployee');
+const GeneralValues     = require('../models/GeneralValues');
+const Institutions      = require('../models/Institutions');
+const { calculatePayroll } = require('../utils/calculateEngine');
 
 class PayrollTemplateController {
 
@@ -33,9 +36,17 @@ class PayrollTemplateController {
     try {
       const { id } = req.params;
 
-      const payrollTemplate = await UserPersonalInfo.query()
-      .findById(id)
-      .withGraphFetched('payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook.typeLRE]');
+      const [payrollTemplate, contract] = await Promise.all([
+        UserPersonalInfo.query()
+          .findById(id)
+          .withGraphFetched('[payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook.typeLRE], healthPension]'),
+        ContractsEmployee.query()
+          .where('user_personal_info_id', id)
+          .whereNull('deleted_at')
+          .withGraphFetched('[cargo_employees, centroCosto]')
+          .orderBy('created_at', 'desc')
+          .first()
+      ]);
 
       if (!payrollTemplate) {
         return res.status(404).json({
@@ -44,10 +55,38 @@ class PayrollTemplateController {
         });
       }
 
+      // Cargar GeneralValues, AFP e ISAPRE para calcular montos
+      const generalValues = await GeneralValues.query().whereNull('deleted_at').orderBy('id', 'desc').first();
+
+      const [afpInstitution, saludInstitution] = await Promise.all([
+        payrollTemplate.healthPension?.afp_box
+          ? Institutions.query().findById(payrollTemplate.healthPension.afp_box)
+          : Promise.resolve(null),
+        payrollTemplate.healthPension?.isapre_health
+          ? Institutions.query().findById(payrollTemplate.healthPension.isapre_health)
+          : Promise.resolve(null),
+      ]);
+
+      // Calcular todos los montos con el motor
+      const calculatedTemplates = calculatePayroll(
+        payrollTemplate.payrollTemplates || [],
+        contract,
+        payrollTemplate.healthPension,
+        generalValues,
+        afpInstitution,
+        saludInstitution
+      );
+
       return res.status(200).json({
         success: true,
         message: 'Payroll template retrieved successfully.',
-        data: payrollTemplate
+        data: {
+          ...payrollTemplate,
+          payrollTemplates: calculatedTemplates,
+          contract: contract || null,
+          afpInstitution,
+          saludInstitution,
+        }
       });
     } catch (error) {
       return res.status(500).json({
@@ -91,7 +130,7 @@ class PayrollTemplateController {
   // Crear un nuevo registro
   async create(req, res) {
     try {
-      const payrollTemplateData = req.body;
+      const payrollTemplateData = { ...req.body, deleted_at: null };
       const newPayrollTemplate = await PayrollTemplate.query().insert(payrollTemplateData);
   
       return res.status(201).json({

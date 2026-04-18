@@ -1,0 +1,185 @@
+/**
+ * Motor de cálculo de remuneraciones chileno.
+ * Resuelve fórmulas de conceptos y calcula descuentos legales.
+ *
+ * Variables disponibles en fórmulas:
+ *   $sueldoBase      - sueldo base del contrato
+ *   $totalHabe       - suma de haberes afectos (21xx)
+ *   $totalHabeExento - suma de haberes exentos (23xx)
+ *   $ingresoMini     - renta mínima (sys_general_values)
+ *   $uf              - valor UF (sys_general_values)
+ *   $utm             - valor UTM (sys_general_values)
+ *   $topAfp          - tope imponible AFP en UF * UF
+ *   $topCesantia     - tope imponible cesantía en UF * UF
+ *   $pctAfp          - porcentaje AFP del empleado (ej: 11.45)
+ *   $pctSalud        - porcentaje salud del empleado (ej: 7)
+ */
+
+const CODES = {
+    HABER_AFECTO:  (code) => code.startsWith('21'),
+    HABER_EXENTO:  (code) => code.startsWith('23'),
+    DESC_LEGAL:    (code) => code.startsWith('31'),
+    OTRO_DESCUENTO:(code) => code.startsWith('32') || code.startsWith('33'),
+};
+
+/**
+ * Evalúa una fórmula string reemplazando variables y funciones.
+ * @param {string} formula
+ * @param {Object} vars
+ * @returns {number}
+ */
+const evalFormula = (formula, vars) => {
+    if (!formula || formula.trim() === '') return null;
+
+    let expr = formula;
+
+    // Reemplazar variables $nombre
+    Object.entries(vars).forEach(([key, value]) => {
+        expr = expr.replace(new RegExp('\\$' + key, 'g'), value);
+    });
+
+    // Soporte para min() y max()
+    expr = expr.replace(/min\(([^,]+),([^)]+)\)/g, (_, a, b) => {
+        return `Math.min(${a},${b})`;
+    });
+    expr = expr.replace(/max\(([^,]+),([^)]+)\)/g, (_, a, b) => {
+        return `Math.max(${a},${b})`;
+    });
+
+    try {
+        // eslint-disable-next-line no-new-func
+        const result = Function('"use strict"; return (' + expr + ')')();
+        return Math.round(result);
+    } catch (e) {
+        console.error('Error evaluando fórmula:', formula, '->', expr, e.message);
+        return null;
+    }
+};
+
+/**
+ * Calcula todos los montos de una plantilla de remuneración.
+ *
+ * @param {Array}  payrollTemplates - conceptos del empleado con sysConcept y remunerationBook
+ * @param {Object} contract         - contrato activo del empleado
+ * @param {Object} healthPension    - datos AFP/salud del empleado
+ * @param {Object} generalValues    - sys_general_values
+ * @param {Object} afpInstitution   - institución AFP del empleado { name, value }
+ * @param {Object} saludInstitution - institución salud del empleado { name, value }
+ * @returns {Array} payrollTemplates con amount calculado
+ */
+const calculatePayroll = (payrollTemplates, contract, healthPension, generalValues, afpInstitution, saludInstitution) => {
+    const sueldoBase  = contract?.sueldo_base || 0;
+    const uf          = generalValues?.value_uf || 0;
+    const utm         = generalValues?.value_utm || 0;
+    const ingresoMini = generalValues?.renta_minima || 0;
+    const topAfp      = Math.round(generalValues?.tope_imponible_afp * uf) || 0;
+    const topCesantia = Math.round(generalValues?.tope_imponible_seguro_cesantia * uf) || 0;
+    const pctAfp      = afpInstitution?.value || 0;
+    const pctSalud    = saludInstitution?.value || 7;
+
+    // Paso 1: resolver conceptos con value_contract=1 y calcular haberes fijos
+    let totalHabe      = 0;
+    let totalHabeExento = 0;
+
+    // Primera pasada: haberes (necesitamos totalHabe para fórmulas que dependen de él)
+    const resolved = payrollTemplates.map(pt => {
+        const concept = pt.sysConcept;
+        const code    = concept?.remunerationBook?.code || '';
+        let amount    = pt.amount;
+
+        if (concept?.value_contract === 1) {
+            amount = sueldoBase;
+        }
+
+        return { ...pt, amount, _code: code };
+    });
+
+    // Sumar haberes fijos para tener totalHabe base (sin fórmulas)
+    resolved.forEach(pt => {
+        if (!pt.sysConcept?.formula && pt.amount) {
+            if (CODES.HABER_AFECTO(pt._code))  totalHabe       += pt.amount;
+            if (CODES.HABER_EXENTO(pt._code))  totalHabeExento += pt.amount;
+        }
+    });
+
+    // Paso 2: evaluar fórmulas con el contexto completo
+    const vars = {
+        sueldoBase, totalHabe, totalHabeExento,
+        ingresoMini, uf, utm,
+        topAfp, topCesantia,
+        pctAfp, pctSalud
+    };
+
+    const withFormulas = resolved.map(pt => {
+        const formula = pt.sysConcept?.formula;
+        const code    = pt._code;
+
+        if (formula && formula.trim() !== '') {
+            const calculated = evalFormula(formula, vars);
+            if (calculated !== null) {
+                // Actualizar totales con el valor calculado
+                if (CODES.HABER_AFECTO(code))  totalHabe       += calculated;
+                if (CODES.HABER_EXENTO(code))  totalHabeExento += calculated;
+                return { ...pt, amount: calculated };
+            }
+        }
+        return pt;
+    });
+
+    // Paso 3: calcular descuentos legales por código
+    const sueldoImponible = Math.min(sueldoBase, topAfp);
+
+    const final = withFormulas.map(pt => {
+        const code = pt._code;
+        let amount = pt.amount;
+
+        // Solo calcular si no tiene monto manual ni fórmula
+        if (!amount && !pt.sysConcept?.formula) {
+            if (code === '3141') { // Cotización AFP
+                amount = Math.round(sueldoImponible * (pctAfp / 100));
+            } else if (code === '3143') { // Cotización Salud
+                amount = Math.round(sueldoImponible * (pctSalud / 100));
+            } else if (code === '3151') { // Seguro Cesantía (trabajador 0.6%)
+                const base = Math.min(sueldoBase, topCesantia);
+                amount = Math.round(base * 0.006);
+            } else if (code === '3161') { // Impuesto Único (simplificado - exento si < 13.5 UTM)
+                const baseImponible = totalHabe - Math.round(sueldoImponible * (pctAfp / 100)) - Math.round(sueldoImponible * (pctSalud / 100));
+                amount = calcularImpuestoUnico(baseImponible, utm);
+            }
+        }
+
+        const { _code, ...rest } = pt;
+        return { ...rest, amount: amount || null };
+    });
+
+    return final;
+};
+
+/**
+ * Tabla de impuesto único 2024 (art. 43 LIR) — tramos en UTM.
+ * Fuente: SII Chile
+ */
+const calcularImpuestoUnico = (baseImponible, utm) => {
+    if (!utm || !baseImponible || baseImponible <= 0) return 0;
+
+    const enUTM = baseImponible / utm;
+
+    const tramos = [
+        { desde: 0,     hasta: 13.5,  tasa: 0,     rebaja: 0       },
+        { desde: 13.5,  hasta: 30,    tasa: 0.04,  rebaja: 0.54    },
+        { desde: 30,    hasta: 50,    tasa: 0.08,  rebaja: 1.74    },
+        { desde: 50,    hasta: 70,    tasa: 0.135, rebaja: 4.49    },
+        { desde: 70,    hasta: 90,    tasa: 0.23,  rebaja: 11.14   },
+        { desde: 90,    hasta: 120,   tasa: 0.304, rebaja: 17.8    },
+        { desde: 120,   hasta: 150,   tasa: 0.35,  rebaja: 23.32   },
+        { desde: 150,   hasta: Infinity, tasa: 0.40, rebaja: 30.82 },
+    ];
+
+    const tramo = tramos.find(t => enUTM > t.desde && enUTM <= t.hasta);
+    if (!tramo || tramo.tasa === 0) return 0;
+
+    const impuesto = (enUTM * tramo.tasa - tramo.rebaja) * utm;
+    return Math.max(0, Math.round(impuesto));
+};
+
+module.exports = { calculatePayroll, evalFormula };

@@ -1,4 +1,3 @@
-const dbSchool = require('../db');
 const comunity = {};
 const tableName = 'sys_community';
 

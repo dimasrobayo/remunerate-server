@@ -6,6 +6,8 @@ const http = require('http');
 const server = http.createServer(app);
 const logger = require('morgan');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const passport = require('passport');
 const multer = require('multer');
 const sessionConfig = require('./utils/sessionConfig');
@@ -16,6 +18,17 @@ const initializeRoutes = require('./routes');
 
 const PORT = process.env.PORT;
 const HOST = process.env.HOST;
+
+app.use(helmet());
+
+const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutos
+    max: 10,
+    message: { success: false, message: 'Demasiados intentos. Intenta nuevamente en 15 minutos.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+app.use('/api/users/login', loginLimiter);
 
 /**
 * MIDDLEWARE IDENTIFY TENANT
@@ -56,6 +69,15 @@ initializeRoutes(app, upload);
 
 app.get('/', (request, response) => {
     response.send('Ruta raiz del backend');
+});
+
+// Middleware global de manejo de errores
+app.use((err, req, res, next) => {
+    console.error(err.stack);
+    res.status(err.status || 500).json({
+        success: false,
+        message: err.message || 'Error interno del servidor'
+    });
 });
 
 /**

@@ -8,5 +8,10 @@ module.exports = (app, upload) => {
     // DELETE -> ELIMINAR DATOS
 
     // 401 UNAUTHORIZED
-    app.get('/api/indicadoresprevired', passport.authenticate('jwt', {session: false}), scrapingController.getValoresPrevired);
+    // Lee los valores actuales de la DB (para el formulario)
+    app.get('/api/indicadoresprevired', passport.authenticate('jwt', {session: false}), scrapingController.getValoresFromDB);
+    // Dispara el scraping de Previred y actualiza la DB
+    app.post('/api/indicadoresprevired/scrape', passport.authenticate('jwt', {session: false}), scrapingController.getValoresPrevired);
+    // Actualización manual
+    app.put('/api/indicadoresprevired', passport.authenticate('jwt', {session: false}), scrapingController.updateValoresPrevired);
 }

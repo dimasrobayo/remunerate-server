@@ -13,14 +13,23 @@ const UserHealthInfo = require('../models/UserHealthInfo');
 
 /**
 * Controller function to handle login route.
-* 
+*
 * @param {Object} request The request object from Express.
 * @param {Object} response The response object from Express.
 * @returns {Promise<void>} Promise indicating the completion of the function.
 */
 const login = async (request, response) => {
-    const email = request.body.email;
+    const email = request.body.email?.trim().toLowerCase();
     const password = request.body.password;
+
+    if (!email || !password) {
+        return response.status(400).json({ success: false, message: 'Email y contraseña son requeridos' });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+        return response.status(400).json({ success: false, message: 'Formato de email inválido' });
+    }
 
     await User.transaction(async trx => {
         const user = await User.query(trx)
@@ -36,7 +45,8 @@ const login = async (request, response) => {
         
         const isPasswordValid = await bcrypt.compare(password, user.password)
         if (isPasswordValid) {
-            const token = jwt.sign({ id: user.id, email: user.email }, keys.secretOrKey, {});
+            const domain = request.header('origin');
+            const token = jwt.sign({ id: user.id, email: user.email, domain }, keys.secretOrKey, {});
             
             const data = {
                 id: user.id,
@@ -81,8 +91,22 @@ const login = async (request, response) => {
 */
 const register = async (request, response) => {
     try {
-        // get the user 
-        const user = request.body // SE CAPTURAN LOS DATOS QUE ME ENVIE EL CLIENTE
+        // get the user
+        const user = request.body;
+
+        const { name, lastname, mother_lastname, document_number, email, password, phone } = user;
+        if (!name || !lastname || !mother_lastname || !document_number || !email || !password || !phone) {
+            return response.status(400).json({ success: false, message: 'Todos los campos son requeridos' });
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+            return response.status(400).json({ success: false, message: 'Formato de email inválido' });
+        }
+
+        if (password.length < 8) {
+            return response.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres' });
+        }
 
         // copy obj to toLowerCase
         let newUser = {
@@ -113,15 +137,15 @@ const register = async (request, response) => {
                         'type_document': newUser.type_document,
                         'document_number': newUser.document_number,
                         'gender': newUser.gender,
-                        'phone': newUser.gender,
+                        'phone': newUser.phone,
                         'image': null,
                     }
-    
+
                     return await UserPersonalInfo.query(trx).insert(personalInfo);
                 }
                 return personal_info;
             });
-            
+
             user.personal_info = personalInfo;
         } catch (error) {
             // Here the transaction has been rolled back.
@@ -177,7 +201,7 @@ const register = async (request, response) => {
                         'email': user.email,
                         'password': hash
                     }
-    
+
                     return await User.query(trx).insert(add_user);
                 }
 
@@ -206,7 +230,7 @@ const register = async (request, response) => {
                         'user_id': user.user.id,
                         'role_id': 2
                     }
-    
+
                     return await UserRoles.query(trx).insert(add_roles);
                 }
 
@@ -241,8 +265,22 @@ const register = async (request, response) => {
 */
 const registerWithImage = async (request, response) => {
     try {
-        // get the user 
-        const user = request.body // SE CAPTURAN LOS DATOS QUE ME ENVIE EL CLIENTE
+        // get the user
+        const user = request.body;
+
+        const { name, lastname, mother_lastname, document_number, email, password, phone } = user;
+        if (!name || !lastname || !mother_lastname || !document_number || !email || !password || !phone) {
+            return response.status(400).json({ success: false, message: 'Todos los campos son requeridos' });
+        }
+
+        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!emailRegex.test(email)) {
+            return response.status(400).json({ success: false, message: 'Formato de email inválido' });
+        }
+
+        if (password.length < 8) {
+            return response.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres' });
+        }
 
         // copy obj to toLowerCase
         let newUser = {
@@ -258,29 +296,22 @@ const registerWithImage = async (request, response) => {
 
         if (files && files.length > 0) {
             // DAMOS NOMBRE UNICO A LA IMAGEN PARA EVITAR COLISIONES
-            const fileBuffer = `profile_${Date.now()}`;
+            const fileName = `profile_${Date.now()}_${files[0].originalname}`;
+            const fileBuffer = files[0].buffer;
 
             // RUTA DONDE SE VA A GUARDAR EL ARCHIVO LOCAL
             const uploadPath = path.join(__dirname, '../storage/', fileName);
 
-            fs.writeFile(uploadPath, fileBuffer, (error) => {
-                if (error) {
-                    return response.status(501).json({
-                        success: false,
-                        message: 'Error al guardar el registro',
-                        error: error
-                    })
-                }
-            
-                // CONSTRUIR LA URL DEL ARCHIVO PARA APLICARLA A 
-                const fileUrl = '/storage/' + fileName;
-            
-                if (url != undefined && url != null) {
-                    user.image = fileUrl;
-                }
-            });
-
-
+            try {
+                fs.writeFileSync(uploadPath, fileBuffer);
+                user.image = '/storage/' + fileName;
+            } catch (error) {
+                return response.status(501).json({
+                    success: false,
+                    message: 'Error al guardar el archivo',
+                    error: error.message
+                });
+            }
         }
     
         // add user personal info
@@ -302,15 +333,15 @@ const registerWithImage = async (request, response) => {
                         'type_document': newUser.type_document,
                         'document_number': newUser.document_number,
                         'gender': newUser.gender,
-                        'phone': newUser.gender,
-                        'image': null,
+                        'phone': newUser.phone,
+                        'image': user.image || null,
                     }
-    
+
                     return await UserPersonalInfo.query(trx).insert(personalInfo);
                 }
                 return personal_info;
             });
-            
+
             user.personal_info = personalInfo;
         } catch (error) {
             // Here the transaction has been rolled back.
@@ -366,7 +397,7 @@ const registerWithImage = async (request, response) => {
                         'email': user.email,
                         'password': hash
                     }
-    
+
                     return await User.query(trx).insert(add_user);
                 }
 
@@ -395,7 +426,7 @@ const registerWithImage = async (request, response) => {
                         'user_id': user.user.id,
                         'role_id': 2
                     }
-    
+
                     return await UserRoles.query(trx).insert(add_roles);
                 }
 
@@ -532,52 +563,44 @@ const findByUsers = async (request, response) => {
 };
 
 const updateWithImage = async (req, res) => {
-    const user = eq.body.user; // CAPTURO LOS DATOS QUE ME ENVIE EL CLIENTE
+    const user = req.body.user;
     const files = req.files;
 
-    if(files.length > 0) {
+    if (files && files.length > 0) {
         // DAMOS NOMBRE UNICO A LA IMAGEN PARA EVITAR COLISIONES
-        const fileBuffer = `profile_${Date.now()}`;
+        const fileName = `profile_${Date.now()}_${files[0].originalname}`;
+        const fileBuffer = files[0].buffer;
 
         // RUTA DONDE SE VA A GUARDAR EL ARCHIVO LOCAL
         const uploadPath = path.join(__dirname, '../storage/', fileName);
 
-        fs.writeFile(uploadPath, fileBuffer, (error) => {
-            if (error) {
-                return response.status(501).json({
-                    success: false,
-                    message: 'Error al guardar el registro',
-                    error: error
-                })
-            }
-        
-            // CONSTRUIR LA URL DEL ARCHIVO PARA APLICARLA A 
-            const fileUrl = '/storage/' + fileName;
-        
-            if (url != undefined && url != null) {
-                user.image = fileUrl;
-            }
-        });
-    }
-
-    User.updateWithImage(user, (err, data) => {
-        if (err) {
+        try {
+            fs.writeFileSync(uploadPath, fileBuffer);
+            user.image = '/storage/' + fileName;
+        } catch (error) {
             return res.status(501).json({
                 success: false,
-                message: 'Hubo un error con el registro del usuario',
-                error: err
+                message: 'Error al guardar el archivo',
+                error: error.message
             });
         }
+    }
 
-        return res.status(201).json({
+    try {
+        const updatedUser = await User.updateById(user.id, user);
+
+        return res.status(200).json({
             success: true,
             message: 'Usuario actualizado correctamente',
-            data: user
+            data: updatedUser
         });
-    
-
-    });
-
+    } catch (err) {
+        return res.status(500).json({
+            success: false,
+            message: 'Hubo un error con el registro del usuario',
+            error: err.message
+        });
+    }
 };
 
 /**

@@ -1,6 +1,6 @@
 // middleware/corsMiddleware.js
 const corsMiddleware = (req, res, next) => {
-    const allowedOrigins = req.dbInfo ? req.dbInfo.domain : [];
+    const allowedOrigins = req.dbInfo ? [req.dbInfo.domain] : [];
     const origin = req.headers.origin;
 
     // Verificar si el origen está en la lista de permitidos
