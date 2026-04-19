@@ -97,7 +97,14 @@ const calculate = async (req, res) => {
             .reduce((s, pt) => s + (pt.amount || 0), 0);
         const totalHaberes   = totalHaberesImponibles + totalHaberesExentos;
         const totalDescuentos = totalDescuentosLegal + totalOtrosDescuentos;
-        const liquidoAPagar  = totalHaberes - totalDescuentos;
+
+        // Descuento automático de préstamos activos
+        const prestamosActivos = await req.db('user_prestamos')
+            .where({ user_personal_info_id: userId, status: 'activo' })
+            .whereNull('deleted_at');
+        const descuentoPrestamos = prestamosActivos.reduce((sum, p) => sum + parseFloat(p.cuota_mensual), 0);
+
+        const liquidoAPagar = totalHaberes - totalDescuentos - descuentoPrestamos;
 
         // Snapshot de datos para auditoría
         const employeeData = {
@@ -127,7 +134,8 @@ const calculate = async (req, res) => {
             total_descuentos_legal:    totalDescuentosLegal,
             total_otros_descuentos:    totalOtrosDescuentos,
             total_haberes:             totalHaberes,
-            total_descuentos:          totalDescuentos,
+            total_descuentos:          totalDescuentos + descuentoPrestamos,
+            descuento_prestamos:       descuentoPrestamos,
             liquido_a_pagar:           liquidoAPagar,
             status:                    'draft',
             calculation_date:          new Date().toISOString().slice(0, 19).replace('T', ' '),
@@ -232,6 +240,32 @@ const approve = async (req, res) => {
             approved_by:   req.user?.id || null,
             approved_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
         });
+
+        // Registrar cuotas de préstamos activos del empleado
+        const prestamos = await req.db('user_prestamos')
+            .where({ user_personal_info_id: record.employee_id, status: 'activo' })
+            .whereNull('deleted_at');
+
+        for (const p of prestamos) {
+            const yaRegistrado = await req.db('user_prestamos_cuotas')
+                .where({ prestamo_id: p.id, year: record.year, month: record.month })
+                .first();
+            if (yaRegistrado) continue;
+
+            const nuevaCuota = p.cuotas_pagadas + 1;
+            const nuevoSaldo = Math.max(0, parseFloat(p.saldo_pendiente) - parseFloat(p.cuota_mensual));
+            const nuevoStatus = nuevaCuota >= p.cuotas_total ? 'pagado' : 'activo';
+
+            await req.db('user_prestamos_cuotas').insert({
+                prestamo_id: p.id, payroll_id: id,
+                numero_cuota: nuevaCuota, monto: p.cuota_mensual,
+                year: record.year, month: record.month,
+            });
+            await req.db('user_prestamos').where('id', p.id).update({
+                cuotas_pagadas: nuevaCuota, saldo_pendiente: nuevoSaldo,
+                status: nuevoStatus, updated_at: new Date(),
+            });
+        }
 
         return res.status(200).json({ success: true, message: 'Liquidación aprobada.', data: updated });
     } catch (error) {

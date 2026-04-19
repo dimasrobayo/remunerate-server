@@ -1,6 +1,3 @@
-const MonthlyPayroll    = require('../models/MonthlyPayroll');
-const UserPersonalInfo  = require('../models/UserPersonalInfo');
-const ContractsEmployee = require('../models/ContractsEmployee');
 
 /**
  * Genera el Libro de Remuneraciones Electrónico (LRE) en formato SII.
@@ -15,7 +12,7 @@ const generateLRE = async (req, res) => {
             return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
         }
 
-        const liquidaciones = await MonthlyPayroll.query().where({ year, month });
+        const liquidaciones = await req.db('monthly_payrolls').where({ year, month });
 
         if (liquidaciones.length === 0) {
             return res.status(404).json({ success: false, message: 'No hay liquidaciones para el período indicado.' });
@@ -152,7 +149,7 @@ const generatePrevired = async (req, res) => {
             return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
         }
 
-        const liquidaciones = await MonthlyPayroll.query().where({ year, month });
+        const liquidaciones = await req.db('monthly_payrolls').where({ year, month });
 
         if (liquidaciones.length === 0) {
             return res.status(404).json({ success: false, message: 'No hay liquidaciones para el período indicado.' });
@@ -247,7 +244,9 @@ const previewLRE = async (req, res) => {
             return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
         }
 
-        const liquidaciones = await MonthlyPayroll.query().where({ year, month });
+        const liquidaciones = await req.db('monthly_payrolls').where({ year, month });
+
+        const n = v => parseFloat(v) || 0;
 
         const preview = liquidaciones.map(liq => {
             const employee  = liq.employee_data       ? JSON.parse(liq.employee_data)       : {};
@@ -258,28 +257,28 @@ const previewLRE = async (req, res) => {
 
             const getAmount = (code) => {
                 const pt = templates.find(t => t.sysConcept?.remunerationBook?.code === code);
-                return pt?.amount || 0;
+                return n(pt?.amount);
             };
 
             return {
                 rut:             employee.document_number,
-                nombre:          `${employee.name} ${employee.lastname}`.trim(),
-                afp:             afp.name,
-                salud:           salud.name,
-                totalHaberes:    liq.total_haberes,
-                totalDescuentos: liq.total_descuentos,
-                liquido:         liq.liquido_a_pagar,
+                nombre:          `${employee.name || ''} ${employee.lastname || ''}`.trim(),
+                afp:             afp.name || null,
+                salud:           salud.name || null,
+                totalHaberes:    n(liq.total_haberes),
+                totalDescuentos: n(liq.total_descuentos),
+                liquido:         n(liq.liquido_a_pagar),
                 status:          liq.status,
                 conceptos: {
-                    sueldoBase:   getAmount('2101') || details.contract?.sueldo_base || 0,
+                    sueldoBase:    getAmount('2101') || n(details.contract?.sueldo_base),
                     gratificacion: getAmount('2106'),
-                    colacion:     getAmount('2301'),
-                    movilizacion: getAmount('2302'),
-                    afpDesc:      getAmount('3141'),
-                    salud:        getAmount('3143'),
-                    cesantia:     getAmount('3151'),
-                    impuesto:     getAmount('3161'),
-                    otrosDesc:    getAmount('3185'),
+                    colacion:      getAmount('2301'),
+                    movilizacion:  getAmount('2302'),
+                    afpDesc:       getAmount('3141'),
+                    salud:         getAmount('3143'),
+                    cesantia:      getAmount('3151'),
+                    impuesto:      getAmount('3161'),
+                    otrosDesc:     getAmount('3185'),
                 }
             };
         });
