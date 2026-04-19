@@ -1,5 +1,5 @@
 const BaseModel = require('./BaseModel');
-const UserPersonalInfo = require('./UserPersonalInfo');
+
 
 /**
  * Model UserHealthInfo

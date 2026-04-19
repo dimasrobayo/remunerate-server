@@ -1,5 +1,4 @@
 const BaseModel = require('./BaseModel');
-const UserPersonalInfo = require('./UserPersonalInfo');
 const Companies = require('./Companies');
 
 /**
@@ -59,7 +58,7 @@ class UserPaymentMethod extends BaseModel {
     return {
       personalInfo: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: UserPersonalInfo,
+        modelClass: () => require('./UserPersonalInfo'),
         join: {
           from: 'user_payment_method.user_personal_info_id',
           to: 'user_personal_info.id'

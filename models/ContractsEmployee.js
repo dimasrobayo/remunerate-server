@@ -1,5 +1,4 @@
 const BaseModel = require('./BaseModel');
-const UserPersonalInfo = require('./UserPersonalInfo');
 const SysValuesList = require('./ValuesLists');
 
 class ContractsEmployee extends BaseModel {
@@ -58,7 +57,7 @@ class ContractsEmployee extends BaseModel {
     return {
       userPersonalInfo: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: UserPersonalInfo,
+        modelClass: () => require('./UserPersonalInfo'),
         join: {
           from: 'contracts_employees.user_personal_info_id',
           to: 'user_personal_info.id'
@@ -114,7 +113,7 @@ class ContractsEmployee extends BaseModel {
       },
       supervisorDirecto: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: UserPersonalInfo,
+        modelClass: () => require('./UserPersonalInfo'),
         join: {
           from: 'contracts_employees.supervisor_directo',
           to: 'user_personal_info.id'

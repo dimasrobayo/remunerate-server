@@ -1,7 +1,7 @@
 const BaseModel = require('./BaseModel');
 const bcrypt = require('bcrypt');
 const { raw, transaction } = require('objection');
-const UserPersonalInfo = require('./UserPersonalInfo');
+
 const StatusUser = require('./StatusUser');
 const Role = require('./Role');
 const UserRoles = require('./UserRoles'); // Tabla intermedia
@@ -43,7 +43,7 @@ class User extends BaseModel {
     return {
       personalInfo: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: UserPersonalInfo,
+        modelClass: () => require('./UserPersonalInfo'),
         join: {
           from: 'users.user_personal_info_id',
           to: 'user_personal_info.id'

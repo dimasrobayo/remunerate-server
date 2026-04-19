@@ -1,5 +1,5 @@
 const BaseModel = require('./BaseModel');
-const UserPersonalInfo = require('./UserPersonalInfo');
+
 const Community = require('./Community');
 
 class UserAddress extends BaseModel {
@@ -39,7 +39,7 @@ class UserAddress extends BaseModel {
     return {
       personalInfo: {
         relation: BaseModel.ManyToManyRelation,
-        modelClass: UserPersonalInfo,
+        modelClass: () => require('./UserPersonalInfo'),
         join: {
           from: 'user_addresses.id',
           through: {

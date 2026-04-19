@@ -54,7 +54,7 @@ const list = async (request, response) => {
     try {
         const users = await UserPersonalInfo.query()
             .select(
-                'id', 'name', 'lastname',
+                'id', 'name', 'lastname', 'document_number',
                 request.db.raw(
                     '(SELECT COUNT(*) FROM payroll_templates WHERE payroll_templates.user_personal_info_id = user_personal_info.id AND payroll_templates.deleted_at IS NULL) as has_template'
                 )

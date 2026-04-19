@@ -7,7 +7,6 @@ const UserAddress = require('./UserAddress');
 const UserHealthPension = require('./UserHealthPension');
 const UserPaymentMethod = require('./UserPaymentMethod');
 const PayrollTemplate = require('./PayrollTemplate');
-const ContractsEmployee = require('./ContractsEmployee');
 
 class UserPersonalInfo extends BaseModel {
   static get tableName() {
@@ -105,7 +104,7 @@ class UserPersonalInfo extends BaseModel {
       },
       contracts: {
         relation: BaseModel.HasManyRelation,
-        modelClass: ContractsEmployee,
+        modelClass: () => require('./ContractsEmployee'),
         join: {
           from: 'user_personal_info.id',
           to: 'contracts_employees.user_personal_info_id'

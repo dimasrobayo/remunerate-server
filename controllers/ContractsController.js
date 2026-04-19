@@ -35,6 +35,7 @@ const index = async (request, response) => {
             data: contracts
         });
     } catch (error) {
+        console.error('ContractsController.index error:', error.message);
         return response.status(500).json({
             success: false,
             message: error.message

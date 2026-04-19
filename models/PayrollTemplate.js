@@ -1,5 +1,5 @@
 const BaseModel = require('./BaseModel');
-const UserPersonalInfo = require('./UserPersonalInfo');
+
 const SysConcept = require('./Concepts');
 const PayrollTemplateType = require('./PayrollTemplateType');
 
@@ -33,7 +33,7 @@ class PayrollTemplate extends BaseModel {
         return {
         userPersonalInfo: {
             relation: BaseModel.BelongsToOneRelation,
-            modelClass: UserPersonalInfo,
+            modelClass: () => require('./UserPersonalInfo'),
             join: {
                 from: 'payroll_templates.user_personal_info_id',
                 to: 'user_personal_info.id'

@@ -1,5 +1,5 @@
 const BaseModel = require('./BaseModel');
-const UserPersonalInfo = require('./UserPersonalInfo');
+
 
 /**
  * Model UserHealthPension
@@ -68,7 +68,7 @@ class UserHealthPension extends BaseModel {
     return {
       personalInfo: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: UserPersonalInfo,
+        modelClass: () => require('./UserPersonalInfo'),
         join: {
           from: 'user_health_pension.user_personal_info_id',
           to: 'user_personal_info.id'
