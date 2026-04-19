@@ -1,17 +1,11 @@
 const scrapingController = require('../controllers/scrapingController');
 const passport = require('passport');
+const { requireRole } = require('../middleware/roleMiddleware');
 
-module.exports = (app, upload) => {
-    // GET -> OBTENER DATOS
-    // POST -> ALMACENAR DATOS
-    // PUT -> ACTUALIZAR DATOS
-    // DELETE -> ELIMINAR DATOS
+const auth = passport.authenticate('jwt', { session: false });
 
-    // 401 UNAUTHORIZED
-    // Lee los valores actuales de la DB (para el formulario)
-    app.get('/api/indicadoresprevired', passport.authenticate('jwt', {session: false}), scrapingController.getValoresFromDB);
-    // Dispara el scraping de Previred y actualiza la DB
-    app.post('/api/indicadoresprevired/scrape', passport.authenticate('jwt', {session: false}), scrapingController.getValoresPrevired);
-    // Actualización manual
-    app.put('/api/indicadoresprevired', passport.authenticate('jwt', {session: false}), scrapingController.updateValoresPrevired);
+module.exports = (app) => {
+    app.get('/api/indicadoresprevired', auth, scrapingController.getValoresFromDB);
+    app.post('/api/indicadoresprevired/scrape', auth, requireRole('admin'), scrapingController.getValoresPrevired);
+    app.put('/api/indicadoresprevired', auth, requireRole('admin'), scrapingController.updateValoresPrevired);
 }

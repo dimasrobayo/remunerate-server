@@ -47,25 +47,26 @@ const login = async (request, response) => {
         if (isPasswordValid) {
             const domain = request.header('origin');
             const token = jwt.sign({ id: user.id, email: user.email, domain }, keys.secretOrKey, {});
-            
+
+            const pi = user.personalInfo || {};
             const data = {
                 id: user.id,
-                name: user.personalInfo.name,
-                lastname: user.personalInfo.lastname,
-                mother_lastname: user.personalInfo.mother_lastname,
-                type_document: user.personalInfo.type_document,
-                document_number: user.personalInfo.document_number,
-                gender: user.personalInfo.gender,
+                name: pi.name || user.email,
+                lastname: pi.lastname || '',
+                mother_lastname: pi.mother_lastname || '',
+                type_document: pi.type_document || null,
+                document_number: pi.document_number || null,
+                gender: pi.gender || null,
                 email: user.email,
-                phone: user.personalInfo.phone,
-                image: user.personalInfo.image,
+                phone: pi.phone || null,
+                image: pi.image || null,
                 myColor: user.my_color,
                 session_token: `JWT ${token}`,
                 roles: user.roles,
-                civilian_information: user.personalInfo.civilianInformation,
-                social_information: user.personalInfo.socialInformation,
-                health_information: user.personalInfo.healthInformation,
-                address_information: user.personalInfo.addressInformation
+                civilian_information: pi.civilianInformation || null,
+                social_information: pi.socialInformation || null,
+                health_information: pi.healthInformation || null,
+                address_information: pi.addressInformation || null,
             }
             
             return response.status(200).json({
@@ -90,169 +91,93 @@ const login = async (request, response) => {
 * @returns {Promise<void>} Promise indicating the completion of the function.
 */
 const register = async (request, response) => {
+    const db = request.db;
+    const { name, lastname, mother_lastname, type_document, document_number, email, password, rol } = request.body;
+
+    if (!name || !lastname || !document_number || !email || !password) {
+        return response.status(400).json({ success: false, message: 'Nombre, apellido, documento, email y contraseña son requeridos.' });
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+        return response.status(400).json({ success: false, message: 'Formato de email inválido.' });
+    }
+
+    if (password.length < 8) {
+        return response.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres.' });
+    }
+
+    const emailLower = email.toLowerCase();
+    const docLower   = document_number.toLowerCase();
+
     try {
-        // get the user
-        const user = request.body;
-
-        const { name, lastname, mother_lastname, document_number, email, password, phone } = user;
-        if (!name || !lastname || !mother_lastname || !document_number || !email || !password || !phone) {
-            return response.status(400).json({ success: false, message: 'Todos los campos son requeridos' });
+        const existingEmail = await db('users').where({ email: emailLower }).first();
+        if (existingEmail) {
+            return response.status(400).json({ success: false, message: 'Ya existe un usuario con ese email.' });
         }
 
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-        if (!emailRegex.test(email)) {
-            return response.status(400).json({ success: false, message: 'Formato de email inválido' });
+        const existingDoc = await db('user_personal_info').where({ document_number: docLower }).first();
+        if (existingDoc) {
+            return response.status(400).json({ success: false, message: 'Ya existe un perfil con ese número de documento.' });
         }
 
-        if (password.length < 8) {
-            return response.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres' });
-        }
+        const now = new Date();
 
-        // copy obj to toLowerCase
-        let newUser = {
-            ...user,
-            name: user.name.toLowerCase(),
-            lastname: user.lastname.toLowerCase(),
-            mother_lastname: user.mother_lastname.toLowerCase(),
-            document_number: user.document_number.toLowerCase(),
-            email: user.email.toLowerCase(),
-        }
+        // 1. user_personal_info
+        const [personalInfoId] = await db('user_personal_info').insert({
+            name:            name.toLowerCase(),
+            lastname:        lastname.toLowerCase(),
+            mother_lastname: (mother_lastname || '').toLowerCase(),
+            type_document:   type_document || 'run',
+            document_number: docLower,
+            gender:          'masculino',
+            phone:           '',
+            created_at:      now,
+            updated_at:      now,
+        });
 
-        // add user personal info
-        try {
-            const personalInfo = await UserPersonalInfo.transaction(async trx => {
-                // check if personalInfo by document number
-                const personal_info = await UserPersonalInfo.findOneByCondition(
-                    {
-                        document_number: newUser.document_number
-                    }
-                );
-                
-                if (personal_info === undefined) {
-                    // Here you can use the transaction.
-                    let personalInfo = {
-                        'name': newUser.name,
-                        'lastname': newUser.lastname,
-                        'mother_lastname': newUser.mother_lastname,
-                        'type_document': newUser.type_document,
-                        'document_number': newUser.document_number,
-                        'gender': newUser.gender,
-                        'phone': newUser.phone,
-                        'image': null,
-                    }
+        // 2. user_social_information
+        await db('user_social_information').insert({
+            user_personal_info_id: personalInfoId,
+            email:      emailLower,
+            phone:      '',
+            created_at: now,
+            updated_at: now,
+        });
 
-                    return await UserPersonalInfo.query(trx).insert(personalInfo);
-                }
-                return personal_info;
-            });
+        // 3. users
+        const hash = await bcrypt.hash(password, 10);
+        const [userId] = await db('users').insert({
+            status_user_id:        2,
+            user_personal_info_id: personalInfoId,
+            email:                 emailLower,
+            password:              hash,
+            created_at:            now,
+            updated_at:            now,
+        });
 
-            user.personal_info = personalInfo;
-        } catch (error) {
-            // Here the transaction has been rolled back.
-            console.error(error);
-            console.error('Error en la transacción: UserPersonalInfo', error.message);
-        }
-
-        // add user social info
-        try {
-            const socialInfo = await UserSocialInfo.transaction(async trx => {
-                const social_info = await UserSocialInfo.findOneByCondition(
-                    {
-                        user_personal_info_id: user.personal_info.id
-                    }
-                );
-
-                if(social_info === undefined) {
-                    let socialInfo = {
-                        user_personal_info_id: user.personal_info.id,
-                        email: user.email,
-                        phone: user.phone
-                    }
-
-                    return await UserSocialInfo.query(trx).insert(socialInfo);
-                }
-
-                return social_info;
-            });
-
-            user.social_info = socialInfo;
-        } catch (error) {
-            // Here the transaction has been rolled back.
-            console.error(error);
-            console.error('Error en la transacción: UserPersonalInfo', error.message);
-        }
-
-        // add user password
-        try {
-            // Promise resolving to the hashed password.
-            const hash = await bcrypt.hash(user.password, 10);
-
-            const addUser = await User.transaction(async trx => {
-                const add_user = await User.findOneByCondition(
-                    {
-                        user_personal_info_id: user.personal_info.id
-                    }
-                );
-
-                if (add_user === undefined) {
-                    let add_user = {
-                        'status_user_id': 2,
-                        'user_personal_info_id': user.personal_info.id,
-                        'email': user.email,
-                        'password': hash
-                    }
-
-                    return await User.query(trx).insert(add_user);
-                }
-
-                return add_user;
-            });
-
-            user.user = addUser;
-        } catch (error) {
-            // Here the transaction has been rolled back.
-            console.log(error);
-            console.log('Error en la transacción: UserPersonalInfo', error.message);
-        }
-
-        // add roles by user
-        try {
-            const addRoles = await UserRoles.transaction(async trx => {
-                const add_roles = await UserRoles.findByCondition(
-                    {
-                        users_id: user.user.id,
-                        roles_id: user.rol
-                    }
-                );
-
-                if (add_roles === undefined) {
-                    let add_roles = {
-                        'user_id': user.user.id,
-                        'role_id': 2
-                    }
-
-                    return await UserRoles.query(trx).insert(add_roles);
-                }
-
-                return add_roles;
-            });
-
-            user.roles = addRoles;
-        } catch (error) {
-            // Here the transaction has been rolled back.
-            console.log(error);
-            console.log('Error en la transacción: UserPersonalInfo', error.message);
+        // 4. user_has_roles
+        if (rol) {
+            const roleId = parseInt(rol);
+            const roleExists = await db('roles').where({ id: roleId }).first();
+            if (roleExists) {
+                await db('user_has_roles').insert({
+                    users_id:   userId,
+                    roles_id:   roleId,
+                    created_at: now,
+                    updated_at: now,
+                });
+            }
         }
 
         return response.status(200).json({
             success: true,
-            message: 'Usuario registrado con exito',
-            data: user
-        })
+            message: 'Usuario registrado con éxito',
+            data: { user: { id: userId } },
+        });
     } catch (error) {
-        // Here the transaction has been rolled back.
-        console.log(error);
-        console.log('Error en la transacción: UserPersonalInfo', error.message);
+        console.error('Error en register:', error.message);
+        return response.status(500).json({ success: false, message: 'Error al registrar el usuario.', error: error.message });
     }
 };
 
@@ -727,6 +652,77 @@ const updateWithoutImage = async (request, response) => {
     }
 };
 
+/**
+ * List all users with their roles (admin management endpoint).
+ */
+const getUsersWithRoles = async (req, res) => {
+    try {
+        const users = await req.db('users')
+            .leftJoin('user_personal_info', 'users.user_personal_info_id', 'user_personal_info.id')
+            .leftJoin('user_has_roles', 'users.id', 'user_has_roles.users_id')
+            .leftJoin('roles', 'user_has_roles.roles_id', 'roles.id')
+            .whereNull('users.deleted_at')
+            .select(
+                'users.id',
+                req.db.raw("COALESCE(user_personal_info.name, '—') as name"),
+                req.db.raw("COALESCE(user_personal_info.lastname, '') as lastname"),
+                req.db.raw("COALESCE(user_personal_info.document_number, '—') as document_number"),
+                'users.email',
+                'roles.id as role_id',
+                'roles.name as role_name',
+            )
+            .orderBy('users.id');
+
+        return res.status(200).json({ success: true, data: users });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al obtener usuarios.', error: error.message });
+    }
+};
+
+/**
+ * List all available roles.
+ */
+const getRoles = async (req, res) => {
+    try {
+        const roles = await req.db('roles').select('id', 'name').orderBy('id');
+        return res.status(200).json({ success: true, data: roles });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al obtener roles.', error: error.message });
+    }
+};
+
+/**
+ * Assign a role to a user (replaces existing role).
+ * Body: { roleId }
+ */
+const assignRole = async (req, res) => {
+    const { id } = req.params;
+    const { roleId } = req.body;
+
+    if (!roleId) {
+        return res.status(400).json({ success: false, message: 'roleId es requerido.' });
+    }
+
+    try {
+        const role = await req.db('roles').where({ id: roleId }).first();
+        if (!role) {
+            return res.status(404).json({ success: false, message: 'Rol no encontrado.' });
+        }
+
+        await req.db('user_has_roles').where({ users_id: id }).delete();
+        await req.db('user_has_roles').insert({
+            users_id: id,
+            roles_id: roleId,
+            created_at: new Date(),
+            updated_at: new Date(),
+        });
+
+        return res.status(200).json({ success: true, message: 'Rol asignado exitosamente.' });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al asignar rol.', error: error.message });
+    }
+};
+
 module.exports = {
     login,
     register,
@@ -734,5 +730,8 @@ module.exports = {
     findByUsers,
     findUsersById,
     updateWithImage,
-    updateWithoutImage
+    updateWithoutImage,
+    getRoles,
+    getUsersWithRoles,
+    assignRole,
 }

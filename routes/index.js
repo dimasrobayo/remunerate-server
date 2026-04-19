@@ -16,6 +16,7 @@ const calculateRoutes = require('./calculateRoutes');
 const liquidationRoutes = require('./liquidationRoutes');
 const dashboardRoutes   = require('./dashboardRoutes');
 const lreRoutes         = require('./lreRoutes');
+const reportRoutes      = require('./reportRoutes');
 
 module.exports = (app, upload) => {
     userRoutes(app, upload);
@@ -36,4 +37,5 @@ module.exports = (app, upload) => {
     liquidationRoutes(app);
     dashboardRoutes(app);
     lreRoutes(app);
+    reportRoutes(app);
 };

@@ -19,6 +19,11 @@ const index = async (request, response) => {
         const users = await UserPersonalInfo.query()
             .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod.company]')
             .whereNull('user_personal_info.deleted_at')
+            .whereExists(
+                request.db('contracts_employees')
+                    .whereRaw('contracts_employees.user_personal_info_id = user_personal_info.id')
+                    .whereNull('contracts_employees.deleted_at')
+            )
             .select(
                 'user_personal_info.*',
                 request.db.raw(
@@ -54,7 +59,12 @@ const list = async (request, response) => {
                     '(SELECT COUNT(*) FROM payroll_templates WHERE payroll_templates.user_personal_info_id = user_personal_info.id AND payroll_templates.deleted_at IS NULL) as has_template'
                 )
             )
-            .whereNull('deleted_at');
+            .whereNull('deleted_at')
+            .whereExists(
+                request.db('contracts_employees')
+                    .whereRaw('contracts_employees.user_personal_info_id = user_personal_info.id')
+                    .whereNull('contracts_employees.deleted_at')
+            );
         return response.status(200).json({
             success: true,
             message: 'List of users!',
@@ -289,11 +299,99 @@ const softDelete = async (request, response) => {
     }
 };
 
+/**
+ * GET /api/employees/:id/access
+ * Returns the system user linked to this employee (user_personal_info_id), if any.
+ */
+const getAccess = async (req, res) => {
+    const { id } = req.params;
+    try {
+        const user = await req.db('users')
+            .leftJoin('user_has_roles', 'users.id', 'user_has_roles.users_id')
+            .leftJoin('roles', 'user_has_roles.roles_id', 'roles.id')
+            .where('users.user_personal_info_id', id)
+            .select('users.id', 'users.email', 'roles.id as role_id', 'roles.name as role_name')
+            .first();
+
+        const roles = await req.db('roles').select('id', 'name').orderBy('id');
+
+        return res.status(200).json({ success: true, data: { user: user || null, roles } });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * POST /api/employees/:id/access
+ * Creates or updates the system user linked to this employee.
+ * Body: { email, password, roleId }
+ */
+const saveAccess = async (req, res) => {
+    const { id } = req.params;
+    const { email, password, roleId } = req.body;
+    const bcrypt = require('bcryptjs');
+
+    if (!email) return res.status(400).json({ success: false, message: 'Email es requerido.' });
+
+    const emailLower = email.toLowerCase();
+    const now = new Date();
+
+    try {
+        // Check if already has a linked user
+        const existing = await req.db('users').where({ user_personal_info_id: id }).first();
+
+        if (existing) {
+            // Update email and optionally password
+            const patch = { email: emailLower, updated_at: now };
+            if (password && password.length >= 8) {
+                patch.password = await bcrypt.hash(password, 10);
+            }
+            await req.db('users').where({ id: existing.id }).update(patch);
+
+            // Update role if provided
+            if (roleId) {
+                await req.db('user_has_roles').where({ users_id: existing.id }).delete();
+                await req.db('user_has_roles').insert({ users_id: existing.id, roles_id: roleId, created_at: now, updated_at: now });
+            }
+
+            return res.status(200).json({ success: true, message: 'Acceso actualizado.' });
+        }
+
+        // Check email not taken by another user
+        const emailTaken = await req.db('users').where({ email: emailLower }).first();
+        if (emailTaken) return res.status(400).json({ success: false, message: 'El email ya está en uso.' });
+
+        if (!password || password.length < 8) {
+            return res.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres.' });
+        }
+
+        const hash = await bcrypt.hash(password, 10);
+        const [userId] = await req.db('users').insert({
+            status_user_id: 2,
+            user_personal_info_id: id,
+            email: emailLower,
+            password: hash,
+            created_at: now,
+            updated_at: now,
+        });
+
+        if (roleId) {
+            await req.db('user_has_roles').insert({ users_id: userId, roles_id: roleId, created_at: now, updated_at: now });
+        }
+
+        return res.status(200).json({ success: true, message: 'Acceso creado exitosamente.' });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
 module.exports = {
     index,
     list,
     getUserById,
     create,
     update,
-    softDelete
+    softDelete,
+    getAccess,
+    saveAccess,
 };

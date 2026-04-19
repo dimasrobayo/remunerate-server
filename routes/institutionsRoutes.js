@@ -1,17 +1,14 @@
 const institutionsController = require("../controllers/institutionsController");
 const passport = require('passport');
+const { requireRole } = require('../middleware/roleMiddleware');
 
-module.exports = (app, upload) => {
-    // GET -> OBTENER DATOS
-    // POST -> ALMACENAR DATOS
-    // PUT -> ACTUALIZAR DATOS
-    // DELETE -> ELIMINAR DATOS
+const auth = passport.authenticate('jwt', { session: false });
 
-    // 401 UNAUTHORIZED
-    app.get('/api/institutions', passport.authenticate('jwt', {session: false}), institutionsController.getAllInstitutions);
-    app.get('/api/institutions/institutionsbyid/:id', passport.authenticate('jwt', {session: false}), institutionsController.getInstitutionById);
-    app.get('/api/institutions/listinstitutionsbycondition/:id', passport.authenticate('jwt', {session: false}), institutionsController.getListInstitutionsById);
-    app.post('/api/institutions/create', passport.authenticate('jwt', {session: false}), institutionsController.createInstitution);
-    app.put('/api/institutions/update/:id', passport.authenticate('jwt', {session: false}), institutionsController.updateInstitution);
-    app.delete('/api/institutions/delete/:id', passport.authenticate('jwt', {session: false}), institutionsController.deleteInstitution);
+module.exports = (app) => {
+    app.get('/api/institutions', auth, institutionsController.getAllInstitutions);
+    app.get('/api/institutions/institutionsbyid/:id', auth, institutionsController.getInstitutionById);
+    app.get('/api/institutions/listinstitutionsbycondition/:id', auth, institutionsController.getListInstitutionsById);
+    app.post('/api/institutions/create', auth, requireRole('admin'), institutionsController.createInstitution);
+    app.put('/api/institutions/update/:id', auth, requireRole('admin'), institutionsController.updateInstitution);
+    app.delete('/api/institutions/delete/:id', auth, requireRole('admin'), institutionsController.deleteInstitution);
 }

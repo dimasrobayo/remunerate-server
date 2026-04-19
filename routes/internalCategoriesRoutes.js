@@ -1,16 +1,13 @@
 const internalCategoriesController = require("../controllers/internalCategoriesController");
 const passport = require('passport');
+const { requireRole } = require('../middleware/roleMiddleware');
 
-module.exports = (app, upload) => {
-    // GET -> OBTENER DATOS
-    // POST -> ALMACENAR DATOS
-    // PUT -> ACTUALIZAR DATOS
-    // DELETE -> ELIMINAR DATOS
+const auth = passport.authenticate('jwt', { session: false });
 
-    // 401 UNAUTHORIZED
-    app.get('/api/internalcategories', passport.authenticate('jwt', {session: false}), internalCategoriesController.getAllInternalCategories);
-    app.get('/api/internalcategories/internalcategoriesbyid/:id', passport.authenticate('jwt', {session: false}), internalCategoriesController.getInternalCategoryById);
-    app.post('/api/internalcategories/create', passport.authenticate('jwt', {session: false}), internalCategoriesController.createInternalCategory);
-    app.put('/api/internalcategories/update/:id', passport.authenticate('jwt', {session: false}), internalCategoriesController.updateInternalCategory);
-    app.delete('/api/internalcategories/delete/:id', passport.authenticate('jwt', {session: false}), internalCategoriesController.deleteInternalCategory);
+module.exports = (app) => {
+    app.get('/api/internalcategories', auth, internalCategoriesController.getAllInternalCategories);
+    app.get('/api/internalcategories/internalcategoriesbyid/:id', auth, internalCategoriesController.getInternalCategoryById);
+    app.post('/api/internalcategories/create', auth, requireRole('admin'), internalCategoriesController.createInternalCategory);
+    app.put('/api/internalcategories/update/:id', auth, requireRole('admin'), internalCategoriesController.updateInternalCategory);
+    app.delete('/api/internalcategories/delete/:id', auth, requireRole('admin'), internalCategoriesController.deleteInternalCategory);
 }

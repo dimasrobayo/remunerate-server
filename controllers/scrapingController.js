@@ -84,6 +84,7 @@ const getValoresPrevired = async (req, res) => {
     const valuesData = await GeneralValues.query();
     const updatePayload = {};
     obtained.forEach(f => { updatePayload[f] = indicators[f]; });
+    updatePayload.deleted_at = null; // previene ON UPDATE current_timestamp() en deleted_at
 
     let record;
     if (valuesData.length === 0) {
@@ -91,7 +92,6 @@ const getValoresPrevired = async (req, res) => {
         ...updatePayload,
         seguro_invalidez_sobrevivencia: 0,
         escala_1a: 686767.00,
-        deleted_at: null
       });
     } else {
       record = await GeneralValues.query().patchAndFetchById(valuesData[0].id, updatePayload);
@@ -151,7 +151,8 @@ const updateValoresPrevired = async (req, res) => {
     const record = await GeneralValues.query().patchAndFetchById(valuesData[0].id, {
       value_uf, value_utm, renta_minima, tope_imponible_afp,
       tope_imponible_seguro_cesantia, seguro_invalidez_sobrevivencia,
-      tope_imponible_sistema_antiguo, escala_1a
+      tope_imponible_sistema_antiguo, escala_1a,
+      deleted_at: null
     });
 
     return res.status(200).json({ success: true, message: 'Valores actualizados exitosamente.', data: record });
