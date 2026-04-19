@@ -18,6 +18,7 @@ const dashboardRoutes   = require('./dashboardRoutes');
 const lreRoutes         = require('./lreRoutes');
 const reportRoutes      = require('./reportRoutes');
 const finiquitoRoutes   = require('./finiquitoRoutes');
+const vacacionesRoutes  = require('./vacacionesRoutes');
 
 module.exports = (app, upload) => {
     userRoutes(app, upload);
@@ -40,4 +41,5 @@ module.exports = (app, upload) => {
     lreRoutes(app);
     reportRoutes(app);
     finiquitoRoutes(app);
+    vacacionesRoutes(app);
 };
