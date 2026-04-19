@@ -15,12 +15,26 @@
  *   $pctSalud        - porcentaje salud del empleado (ej: 7)
  */
 
+// payroll_templates_type: 1=Haberes Afectos, 2=Haberes Exentos, 3=Descuentos Legales, 4=Otros Descuentos
+const TYPES = {
+    HABER_AFECTO:   1,
+    HABER_EXENTO:   2,
+    DESC_LEGAL:     3,
+    OTRO_DESCUENTO: 4,
+};
+
+// Fallback por código LRE cuando no hay payroll_templates_type
 const CODES = {
     HABER_AFECTO:  (code) => code.startsWith('21'),
     HABER_EXENTO:  (code) => code.startsWith('23'),
     DESC_LEGAL:    (code) => code.startsWith('31'),
     OTRO_DESCUENTO:(code) => code.startsWith('32') || code.startsWith('33'),
 };
+
+const isHaberAfecto   = (pt) => pt.payroll_templates_type === TYPES.HABER_AFECTO   || CODES.HABER_AFECTO(pt._code);
+const isHaberExento   = (pt) => pt.payroll_templates_type === TYPES.HABER_EXENTO   || CODES.HABER_EXENTO(pt._code);
+const isDescLegal     = (pt) => pt.payroll_templates_type === TYPES.DESC_LEGAL     || CODES.DESC_LEGAL(pt._code);
+const isOtroDescuento = (pt) => pt.payroll_templates_type === TYPES.OTRO_DESCUENTO || CODES.OTRO_DESCUENTO(pt._code);
 
 /**
  * Evalúa una fórmula string reemplazando variables y funciones.
@@ -97,8 +111,8 @@ const calculatePayroll = (payrollTemplates, contract, healthPension, generalValu
     // Sumar haberes fijos para tener totalHabe base (sin fórmulas)
     resolved.forEach(pt => {
         if (!pt.sysConcept?.formula && pt.amount) {
-            if (CODES.HABER_AFECTO(pt._code))  totalHabe       += pt.amount;
-            if (CODES.HABER_EXENTO(pt._code))  totalHabeExento += pt.amount;
+            if (isHaberAfecto(pt))  totalHabe       += pt.amount;
+            if (isHaberExento(pt))  totalHabeExento += pt.amount;
         }
     });
 
@@ -112,14 +126,13 @@ const calculatePayroll = (payrollTemplates, contract, healthPension, generalValu
 
     const withFormulas = resolved.map(pt => {
         const formula = pt.sysConcept?.formula;
-        const code    = pt._code;
 
         if (formula && formula.trim() !== '') {
             const calculated = evalFormula(formula, vars);
             if (calculated !== null) {
                 // Actualizar totales con el valor calculado
-                if (CODES.HABER_AFECTO(code))  totalHabe       += calculated;
-                if (CODES.HABER_EXENTO(code))  totalHabeExento += calculated;
+                if (isHaberAfecto(pt))  totalHabe       += calculated;
+                if (isHaberExento(pt))  totalHabeExento += calculated;
                 return { ...pt, amount: calculated };
             }
         }

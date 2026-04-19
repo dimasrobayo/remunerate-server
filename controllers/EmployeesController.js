@@ -48,7 +48,12 @@ const index = async (request, response) => {
 const list = async (request, response) => {
     try {
         const users = await UserPersonalInfo.query()
-            .select('id', 'name', 'lastname')
+            .select(
+                'id', 'name', 'lastname',
+                request.db.raw(
+                    '(SELECT COUNT(*) FROM payroll_templates WHERE payroll_templates.user_personal_info_id = user_personal_info.id AND payroll_templates.deleted_at IS NULL) as has_template'
+                )
+            )
             .whereNull('deleted_at');
         return response.status(200).json({
             success: true,

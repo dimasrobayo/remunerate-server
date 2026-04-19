@@ -21,4 +21,7 @@ module.exports = (app) => {
 
     // Eliminar (solo draft): DELETE /api/liquidations/:id
     app.delete('/api/liquidations/:id', auth, LiquidationController.destroy);
+
+    // Historial de un empleado: GET /api/liquidations/employee/:employeeId
+    app.get('/api/liquidations/employee/:employeeId', auth, LiquidationController.history);
 };

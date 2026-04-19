@@ -39,7 +39,8 @@ class PayrollTemplateController {
       const [payrollTemplate, contract] = await Promise.all([
         UserPersonalInfo.query()
           .findById(id)
-          .withGraphFetched('[payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook.typeLRE], healthPension]'),
+          .withGraphFetched('[payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook.typeLRE], healthPension]')
+          .modifyGraph('payrollTemplates', builder => builder.whereNull('deleted_at')),
         ContractsEmployee.query()
           .where('user_personal_info_id', id)
           .whereNull('deleted_at')

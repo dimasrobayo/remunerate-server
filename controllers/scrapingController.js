@@ -8,98 +8,124 @@ const formatCurrencyToNumber = (currency) => {
 };
 
 
+// Campos que se intentan obtener desde Previred y sus labels para el reporte
+const SCRAPE_FIELDS = {
+  value_uf:                     'Valor UF',
+  value_utm:                    'Valor UTM',
+  renta_minima:                 'Ingreso Mínimo',
+  tope_imponible_afp:           'Tope Imponible AFP (UF)',
+  tope_imponible_seguro_cesantia: 'Tope Imponible Cesantía (UF)',
+  tope_imponible_sistema_antiguo: 'Tope Imponible Sistema Antiguo (UF)',
+};
+
 const getValoresPrevired = async (req, res) => {
   try {
-    const { data } = await axios.get('https://www.previred.com/indicadores-previsionales/');
+    const { data } = await axios.get('https://www.previred.com/indicadores-previsionales/', {
+      timeout: 10000,
+      headers: { 'User-Agent': 'Mozilla/5.0' }
+    });
     const $ = cheerio.load(data);
 
     const indicators = {};
 
-    // Nombres de meses en español para matching dinámico
     const mesesES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
     const now = new Date();
     const mesActual = mesesES[now.getMonth()];
     const anioActual = now.getFullYear();
 
     $('table tr').each((index, element) => {
-      const indicatorName = $(element).find('td:nth-child(1)').text().trim();
+      const indicatorName  = $(element).find('td:nth-child(1)').text().trim();
       const indicatorValue = $(element).find('td:nth-child(2)').text().trim();
 
-      // UF: busca "Al ## de <MesActual> del <Año>" — toma el último valor del mes si hay varios
       if (indicatorName.match(new RegExp(`de ${mesActual}.*${anioActual}`, 'i'))) {
         const parsed = formatCurrencyToNumber(indicatorValue);
         if (!isNaN(parsed) && parsed > 0) indicators['value_uf'] = parsed;
       }
-      // UTM: busca "<MesActual> <Año>"
       if (indicatorName.includes(`${mesActual} ${anioActual}`)) {
         const parsed = formatCurrencyToNumber(indicatorValue);
         if (!isNaN(parsed) && parsed > 0) indicators['value_utm'] = parsed;
       }
       if (indicatorName.includes('Trab. Dependientes e Independientes')) {
-        indicators['renta_minima'] = formatCurrencyToNumber(indicatorValue);
+        const parsed = formatCurrencyToNumber(indicatorValue);
+        if (!isNaN(parsed) && parsed > 0) indicators['renta_minima'] = parsed;
       }
       if (indicators['value_uf'] && indicatorName.includes('Para afiliados a una AFP')) {
-        indicators['tope_imponible_afp'] = (parseFloat(formatCurrencyToNumber(indicatorValue)/indicators['value_uf']).toFixed(1));
+        const parsed = formatCurrencyToNumber(indicatorValue);
+        if (!isNaN(parsed) && parsed > 0)
+          indicators['tope_imponible_afp'] = parseFloat((parsed / indicators['value_uf']).toFixed(1));
       }
       if (indicators['value_uf'] && indicatorName.includes('Para Seguro de Cesant')) {
-        indicators['tope_imponible_seguro_cesantia'] = (parseFloat(formatCurrencyToNumber(indicatorValue)/indicators['value_uf']).toFixed(1));
+        const parsed = formatCurrencyToNumber(indicatorValue);
+        if (!isNaN(parsed) && parsed > 0)
+          indicators['tope_imponible_seguro_cesantia'] = parseFloat((parsed / indicators['value_uf']).toFixed(1));
       }
       if (indicators['value_uf'] && indicatorName.includes('Para afiliados al IPS')) {
-        indicators['tope_imponible_sistema_antiguo'] = (parseFloat(formatCurrencyToNumber(indicatorValue)/indicators['value_uf']).toFixed(1));
+        const parsed = formatCurrencyToNumber(indicatorValue);
+        if (!isNaN(parsed) && parsed > 0)
+          indicators['tope_imponible_sistema_antiguo'] = parseFloat((parsed / indicators['value_uf']).toFixed(1));
       }
     });
 
-    // Inserción de los valores en la base de datos
-    if (indicators) {
-      // Consulta a GeneralValues por si tiene registro
-      const valuesData = await GeneralValues.query();
+    // Identificar campos obtenidos y faltantes
+    const obtained = Object.keys(SCRAPE_FIELDS).filter(f => indicators[f] !== undefined);
+    const missing  = Object.keys(SCRAPE_FIELDS).filter(f => indicators[f] === undefined);
 
-      if(valuesData.length === 0){
-        const addValuesRecord = await GeneralValues.query().insert({
-          value_uf: indicators['value_uf'],
-          value_utm: indicators['value_utm'],
-          renta_minima: indicators['renta_minima'],
-          tope_imponible_afp: formatCurrencyToNumber(indicators['tope_imponible_afp']),
-          tope_imponible_seguro_cesantia: formatCurrencyToNumber(indicators['tope_imponible_seguro_cesantia']),
-          seguro_invalidez_sobrevivencia: 0,
-          tope_imponible_sistema_antiguo: formatCurrencyToNumber(indicators['tope_imponible_sistema_antiguo']),
-          escala_1a: 686767.00,
-          deleted_at: null
-        })
-
-        return res.status(200).json({
-          success: true,
-          message: 'Valores obtenidos y almacenado exitosamente.',
-          data: addValuesRecord
-        });
-      }else{
-        const updateValuesRecord = await GeneralValues.query().patchAndFetchById(valuesData[0].id, {
-          id: valuesData[0].id,
-          value_uf: indicators['value_uf'],
-          value_utm: indicators['value_utm'],
-          renta_minima: indicators['renta_minima'],
-          tope_imponible_afp: formatCurrencyToNumber(indicators['tope_imponible_afp']),
-          tope_imponible_seguro_cesantia: formatCurrencyToNumber(indicators['tope_imponible_seguro_cesantia']),
-          seguro_invalidez_sobrevivencia: 0,
-          tope_imponible_sistema_antiguo: formatCurrencyToNumber(indicators['tope_imponible_sistema_antiguo']),
-          escala_1a: 686767.00
-        })
-
-        return res.status(200).json({
-          success: true,
-          message: 'Valores obtenidos y Actualizado exitosamente.',
-          data: updateValuesRecord
-        });
-      }
-    } else {
-      return res.status(404).json({ 
-        success: false, 
-        message: 'No se encontraron indicadores válidos.' 
+    // Si no se obtuvo ningún campo crítico (UF y UTM), abortar
+    if (!indicators['value_uf'] && !indicators['value_utm']) {
+      return res.status(422).json({
+        success: false,
+        message: 'No se pudo obtener ningún valor desde Previred. El sitio puede haber cambiado su estructura. Ingrese los valores manualmente.',
+        obtained: [],
+        missing: Object.values(SCRAPE_FIELDS),
       });
     }
+
+    // Guardar solo los campos que se obtuvieron (no sobreescribir con undefined)
+    const valuesData = await GeneralValues.query();
+    const updatePayload = {};
+    obtained.forEach(f => { updatePayload[f] = indicators[f]; });
+
+    let record;
+    if (valuesData.length === 0) {
+      record = await GeneralValues.query().insert({
+        ...updatePayload,
+        seguro_invalidez_sobrevivencia: 0,
+        escala_1a: 686767.00,
+        deleted_at: null
+      });
+    } else {
+      record = await GeneralValues.query().patchAndFetchById(valuesData[0].id, updatePayload);
+    }
+
+    const hasMissing = missing.length > 0;
+    const missingLabels = missing.map(f => SCRAPE_FIELDS[f]);
+
+    return res.status(200).json({
+      success: true,
+      partial: hasMissing,
+      message: hasMissing
+        ? `Valores actualizados parcialmente. No se encontraron: ${missingLabels.join(', ')}. Verifique e ingrese manualmente.`
+        : 'Todos los valores obtenidos y actualizados exitosamente.',
+      obtained: obtained.map(f => SCRAPE_FIELDS[f]),
+      missing: missingLabels,
+      data: record,
+    });
+
   } catch (error) {
-    console.error('Error al obtener los valores:', error);
-    res.status(500).json({ error: 'Error al obtener los valores' });
+    console.error('Error al obtener los valores de Previred:', error.message);
+
+    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+      return res.status(503).json({
+        success: false,
+        message: 'Previred no respondió a tiempo. Intente nuevamente o ingrese los valores manualmente.',
+      });
+    }
+
+    return res.status(503).json({
+      success: false,
+      message: 'No se pudo conectar con Previred. Verifique su conexión o ingrese los valores manualmente.',
+      error: error.message,
+    });
   }
 };
 

@@ -18,12 +18,17 @@ module.exports = (passport) => {
                 return done(null, false);
             }
 
-            let user = await User.findById(jwt_payload.id)
+            // Use req.db (tenant connection) to avoid race conditions with global Model.knex()
+            if (!req.db) {
+                return done(null, false);
+            }
+
+            const user = await req.db('users').where({ id: jwt_payload.id }).first();
             return user ? done(null, user) : done(null, false);
 
         } catch (error) {
-            console.log('Un error a ocurrido passport')
-            return done(error, false);
+            console.log('Un error a ocurrido passport:', error.message);
+            return done(null, false);
         }
 
     }))

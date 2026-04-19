@@ -21,7 +21,8 @@ const calculate = async (req, res) => {
         const [employee, contract, generalValues] = await Promise.all([
             UserPersonalInfo.query()
                 .findById(userId)
-                .withGraphFetched('[payrollTemplates.[sysConcept.remunerationBook], healthPension]'),
+                .withGraphFetched('[payrollTemplates.[sysConcept.remunerationBook], healthPension]')
+                .modifyGraph('payrollTemplates', builder => builder.whereNull('deleted_at')),
             ContractsEmployee.query()
                 .where('user_personal_info_id', userId)
                 .whereNull('deleted_at')
@@ -32,6 +33,34 @@ const calculate = async (req, res) => {
 
         if (!employee) {
             return res.status(404).json({ success: false, message: 'Empleado no encontrado.' });
+        }
+
+        if (!contract) {
+            return res.status(422).json({
+                success: false,
+                message: `El empleado ${employee.name} ${employee.lastname} no tiene contrato registrado. Debe crear un contrato antes de calcular la liquidación.`
+            });
+        }
+
+        if (contract.status !== 1) {
+            return res.status(422).json({
+                success: false,
+                message: `El contrato de ${employee.name} ${employee.lastname} está inactivo. Solo se pueden calcular liquidaciones para contratos activos.`
+            });
+        }
+
+        if (!employee.payrollTemplates || employee.payrollTemplates.length === 0) {
+            return res.status(422).json({
+                success: false,
+                message: `El empleado ${employee.name} ${employee.lastname} no tiene plantilla de remuneración configurada. Debe configurar la plantilla antes de calcular.`
+            });
+        }
+
+        if (!generalValues) {
+            return res.status(422).json({
+                success: false,
+                message: 'No hay variables generales (UF, UTM, topes) configuradas. Debe ingresar los valores en Variables Generales antes de calcular.'
+            });
         }
 
         const [afpInstitution, saludInstitution] = await Promise.all([
@@ -52,19 +81,19 @@ const calculate = async (req, res) => {
             saludInstitution
         );
 
-        // Totales por categoría
-        const getCode = (pt) => pt.sysConcept?.remunerationBook?.code || '';
+        // Totales por categoría — usa payroll_templates_type como fuente de verdad
+        // 1=Haberes Afectos, 2=Haberes Exentos, 3=Descuentos Legales, 4=Otros Descuentos
         const totalHaberesImponibles = calculatedTemplates
-            .filter(pt => getCode(pt).startsWith('21'))
+            .filter(pt => pt.payroll_templates_type === 1)
             .reduce((s, pt) => s + (pt.amount || 0), 0);
         const totalHaberesExentos = calculatedTemplates
-            .filter(pt => getCode(pt).startsWith('23'))
+            .filter(pt => pt.payroll_templates_type === 2)
             .reduce((s, pt) => s + (pt.amount || 0), 0);
         const totalDescuentosLegal = calculatedTemplates
-            .filter(pt => getCode(pt).startsWith('31'))
+            .filter(pt => pt.payroll_templates_type === 3)
             .reduce((s, pt) => s + (pt.amount || 0), 0);
         const totalOtrosDescuentos = calculatedTemplates
-            .filter(pt => getCode(pt).startsWith('32') || getCode(pt).startsWith('33'))
+            .filter(pt => pt.payroll_templates_type === 4)
             .reduce((s, pt) => s + (pt.amount || 0), 0);
         const totalHaberes   = totalHaberesImponibles + totalHaberesExentos;
         const totalDescuentos = totalDescuentosLegal + totalOtrosDescuentos;
@@ -258,4 +287,30 @@ const destroy = async (req, res) => {
     }
 };
 
-module.exports = { calculate, index, show, approve, markPaid, destroy };
+/**
+ * Historial de liquidaciones de un empleado (todos los períodos).
+ */
+const history = async (req, res) => {
+    try {
+        const { employeeId } = req.params;
+
+        const records = await MonthlyPayroll.query()
+            .where({ employee_id: employeeId })
+            .orderBy([{ column: 'year', order: 'desc' }, { column: 'month', order: 'desc' }]);
+
+        if (!records.length) {
+            return res.status(200).json({ success: true, data: [] });
+        }
+
+        const enriched = records.map(r => ({
+            ...r,
+            employee: r.employee_data ? JSON.parse(r.employee_data) : null,
+        }));
+
+        return res.status(200).json({ success: true, data: enriched });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al obtener el historial.', error: error.message });
+    }
+};
+
+module.exports = { calculate, index, show, approve, markPaid, destroy, history };
