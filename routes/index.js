@@ -21,6 +21,8 @@ const finiquitoRoutes   = require('./finiquitoRoutes');
 const vacacionesRoutes  = require('./vacacionesRoutes');
 const prestamosRoutes   = require('./prestamosRoutes');
 const bancoRoutes       = require('./bancoRoutes');
+const licenciasRoutes   = require('./licenciasRoutes');
+const horasExtraRoutes  = require('./horasExtraRoutes');
 
 module.exports = (app, upload) => {
     userRoutes(app, upload);
@@ -46,4 +48,6 @@ module.exports = (app, upload) => {
     vacacionesRoutes(app);
     prestamosRoutes(app);
     bancoRoutes(app);
+    licenciasRoutes(app);
+    horasExtraRoutes(app);
 };

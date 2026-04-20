@@ -105,7 +105,8 @@ class PayrollTemplateController {
       
       const payrollTemplate = await PayrollTemplate.query()
       .where('user_personal_info_id', (userId))
-      .andWhere('sys_concept_id', conceptId);
+      .andWhere('sys_concept_id', conceptId)
+      .whereNull('deleted_at');
       
       if (!payrollTemplate) {
         return res.status(404).json({
@@ -183,6 +184,7 @@ class PayrollTemplateController {
   async destroy(req, res) {
     try {
       const { id } = req.params;
+      console.log('Deleting payroll template with id:', id);
       const deletedAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
   
       const updatedRows = await PayrollTemplate.query().patchAndFetchById(id, { deleted_at: deletedAt });

@@ -100,11 +100,21 @@ const calculate = async (req, res) => {
 
         // Descuento automático de préstamos activos
         const prestamosActivos = await req.db('user_prestamos')
-            .where({ user_personal_info_id: userId, status: 'activo' })
+            .where('user_personal_info_id', parseInt(userId))
+            .where('status', 'activo')
             .whereNull('deleted_at');
         const descuentoPrestamos = prestamosActivos.reduce((sum, p) => sum + parseFloat(p.cuota_mensual), 0);
 
-        const liquidoAPagar = totalHaberes - totalDescuentos - descuentoPrestamos;
+        // Horas extra aprobadas del período
+        const horasExtra = await req.db('user_horas_extra')
+            .where('user_personal_info_id', parseInt(userId))
+            .where('year',   parseInt(year))
+            .where('month',  parseInt(month))
+            .where('status', 'aprobado')
+            .whereNull('deleted_at');
+        const montoHorasExtra = horasExtra.reduce((sum, h) => sum + parseFloat(h.monto || 0), 0);
+
+        const liquidoAPagar = totalHaberes + montoHorasExtra - totalDescuentos - descuentoPrestamos;
 
         // Snapshot de datos para auditoría
         const employeeData = {
@@ -133,9 +143,10 @@ const calculate = async (req, res) => {
             total_haberes_exentos:     totalHaberesExentos,
             total_descuentos_legal:    totalDescuentosLegal,
             total_otros_descuentos:    totalOtrosDescuentos,
-            total_haberes:             totalHaberes,
+            total_haberes:             totalHaberes + montoHorasExtra,
             total_descuentos:          totalDescuentos + descuentoPrestamos,
             descuento_prestamos:       descuentoPrestamos,
+            monto_horas_extra:         montoHorasExtra,
             liquido_a_pagar:           liquidoAPagar,
             status:                    'draft',
             calculation_date:          new Date().toISOString().slice(0, 19).replace('T', ' '),
