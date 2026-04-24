@@ -103,8 +103,8 @@ const register = async (request, response) => {
         return response.status(400).json({ success: false, message: 'Formato de email inválido.' });
     }
 
-    if (password.length < 8) {
-        return response.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres.' });
+    if (password.length < 6) {
+        return response.status(400).json({ success: false, message: 'La contraseña debe tener al menos 6 caracteres.' });
     }
 
     const emailLower = email.toLowerCase();

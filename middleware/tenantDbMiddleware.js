@@ -5,8 +5,27 @@ const Knex = require('knex');
 const knexConfig = require('../config/knexfile');
 const helmet = require('helmet');
 
-// Crear un knex instance para la base de datos de tenants
+// Pool central para la base de datos de tenants
 const tenantsDb = Knex(knexConfig.development);
+
+// Cache de pools por tenant (reutilizados entre requests)
+const tenantPools = {};
+
+function getTenantPool(databaseName) {
+  if (!tenantPools[databaseName]) {
+    tenantPools[databaseName] = Knex({
+      client: 'mysql2',
+      connection: {
+        host: process.env.DB_HOST,
+        user: process.env.DB_USERNAME,
+        password: process.env.DB_PASSWORD,
+        database: databaseName
+      },
+      pool: { min: 1, max: 10, acquireTimeoutMillis: 15000, idleTimeoutMillis: 30000 }
+    });
+  }
+  return tenantPools[databaseName];
+}
 
 // Middleware para la conexión de base de datos del tenant
 const getTenantDatabaseConnection = async (req, res, next) => {
@@ -21,35 +40,18 @@ const getTenantDatabaseConnection = async (req, res, next) => {
       return res.status(404).send('Dominio no encontrado.');
     }
 
-    // Configurar conexión a la base de datos del tenant
-    req.db = Knex({
-      client: 'mysql2',
-      connection: {
-        host: process.env.DB_HOST,
-        user: process.env.DB_USERNAME,
-        password: process.env.DB_PASSWORD,
-        database: tenant.database_name // Nombre de la base de datos del tenant
-      }
-    });
+    // Reutilizar pool existente para este tenant
+    req.db = getTenantPool(tenant.database_name);
 
-    // Da acceso a Objection para usar la conexión de la base de datos del tenant
+    // Bind global para Objection (seguro porque usamos pool compartido por tenant)
     Model.knex(req.db);
 
-    // Asegurar que la conexión se cierre cuando la respuesta termine
-    res.on('finish', () => {
-      if (req.db) {
-        console.log('Destroying connection...')
-        req.db.destroy();
-      }
-    });
-
-    // GET TO INFO THE TENANT
     req.dbInfo = {
-        domain: domain,
-        dbSchool_name: tenant.database_name,
-        rut_tenant: tenant.rut,
-        date_start: tenant.date_start,
-        date_end: tenant.date_end
+      domain: domain,
+      dbSchool_name: tenant.database_name,
+      rut_tenant: tenant.rut,
+      date_start: tenant.date_start,
+      date_end: tenant.date_end
     };
 
     next();

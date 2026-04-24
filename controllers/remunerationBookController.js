@@ -1,197 +1,129 @@
-const RemunerationBook = require('../models/RemunerationBook');
-const TypeLRE = require('../models/TypeLRE');
-
-/**
- * Controller function to create a new record.
- */
 const createRemunerationBook = async (request, response) => {
     try {
         const { type, code, description } = request.body;
 
-        // Validate that the type exists
-        const typeExists = await TypeLRE.query().findById(type);
+        const typeExists = await request.db('sys_types_lre').where('id', type).first();
         if (!typeExists) {
-            return response.status(400).json({
-                success: false,
-                message: 'Type does not exist.'
-            });
+            return response.status(400).json({ success: false, message: 'Type does not exist.' });
         }
 
-        const newRecord = await RemunerationBook.query().insert({ type, code, description });
-        return response.status(201).json({
-            success: true,
-            message: 'Record created successfully.',
-            data: newRecord
-        });
+        const [id] = await request.db('sys_libro_remuneraciones_electrico').insert({ type, code, description });
+        const newRecord = await request.db('sys_libro_remuneraciones_electrico').where('id', id).first();
+
+        return response.status(201).json({ success: true, message: 'Record created successfully.', data: newRecord });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error creating record.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error creating record.', error: error.message });
     }
 };
 
-/**
- * Controller function to get all records.
- */
 const getAllRemunerationBook = async (request, response) => {
     try {
-        const records = await RemunerationBook.query().withGraphFetched('typeLRE');
-        return response.status(200).json({
-            success: true,
-            message: 'List of all records.',
-            data: records
-        });
+        const records = await request.db('sys_libro_remuneraciones_electrico as r')
+            .leftJoin('sys_types_lre as t', 'r.type', 't.id')
+            .select('r.*', 't.description as typeLRE_name', 't.id as typeLRE_id');
+
+        const data = records.map(r => ({
+            ...r,
+            typeLRE: r.typeLRE_id ? { id: r.typeLRE_id, name: r.typeLRE_name } : null,
+        }));
+
+        return response.status(200).json({ success: true, message: 'List of all records.', data });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error retrieving records.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error retrieving records.', error: error.message });
     }
 };
 
-/**
- * Controller function to get by type records.
- */
 const listbynottype = async (request, response) => {
     try {
         const { type } = request.params;
-        
-        const records = await RemunerationBook.query()
-        .withGraphFetched('typeLRE')
-        .whereNot('type', type);
-        return response.status(200).json({
-            success: true,
-            message: 'List of all records.',
-            data: records
-        });
+
+        const records = await request.db('sys_libro_remuneraciones_electrico as r')
+            .leftJoin('sys_types_lre as t', 'r.type', 't.id')
+            .whereNot('r.type', type)
+            .select('r.*', 't.description as typeLRE_name', 't.id as typeLRE_id');
+
+        const data = records.map(r => ({
+            ...r,
+            typeLRE: r.typeLRE_id ? { id: r.typeLRE_id, name: r.typeLRE_name } : null,
+        }));
+
+        return response.status(200).json({ success: true, message: 'List of all records.', data });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error retrieving records.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error retrieving records.', error: error.message });
     }
 };
 
-/**
- * Controller function to get all type LRE records.
- */
 const getAllTypeLRE = async (request, response) => {
     try {
-        const records = await TypeLRE.query();
-        return response.status(200).json({
-            success: true,
-            message: 'List of all records.',
-            data: records
-        });
+        const records = await request.db('sys_types_lre');
+        return response.status(200).json({ success: true, message: 'List of all records.', data: records });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error retrieving records.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error retrieving records.', error: error.message });
     }
 };
 
-/**
- * Controller function to get a record by ID.
- */
 const getRemunerationBookById = async (request, response) => {
     try {
         const { id } = request.params;
-        const record = await RemunerationBook.query().findById(id).withGraphFetched('typeLRE');
 
-        if (!record) {
-            return response.status(404).json({
-                success: false,
-                message: 'Record not found.'
-            });
+        const records = await request.db('sys_libro_remuneraciones_electrico as r')
+            .leftJoin('sys_types_lre as t', 'r.type', 't.id')
+            .where('r.id', id)
+            .select('r.*', 't.description as typeLRE_name', 't.id as typeLRE_id')
+            .first();
+
+        if (!records) {
+            return response.status(404).json({ success: false, message: 'Record not found.' });
         }
 
-        return response.status(200).json({
-            success: true,
-            message: 'Record retrieved successfully.',
-            data: record
-        });
+        const data = {
+            ...records,
+            typeLRE: records.typeLRE_id ? { id: records.typeLRE_id, name: records.typeLRE_name } : null,
+        };
+
+        return response.status(200).json({ success: true, message: 'Record retrieved successfully.', data });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error retrieving record.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error retrieving record.', error: error.message });
     }
 };
 
-/**
- * Controller function to update a record by ID.
- */
 const updateRemunerationBook = async (request, response) => {
     try {
         const { id } = request.params;
         const { type, code, description } = request.body;
 
-        // Validate that the type exists
         if (type) {
-            const typeExists = await TypeLRE.query().findById(type);
+            const typeExists = await request.db('sys_types_lre').where('id', type).first();
             if (!typeExists) {
-                return response.status(400).json({
-                    success: false,
-                    message: 'Type does not exist.'
-                });
+                return response.status(400).json({ success: false, message: 'Type does not exist.' });
             }
         }
 
-        const updatedRecord = await RemunerationBook.query().patchAndFetchById(id, { type, code, description });
+        await request.db('sys_libro_remuneraciones_electrico').where('id', id).update({ type, code, description });
+        const updatedRecord = await request.db('sys_libro_remuneraciones_electrico').where('id', id).first();
 
         if (!updatedRecord) {
-            return response.status(404).json({
-                success: false,
-                message: 'Record not found.'
-            });
+            return response.status(404).json({ success: false, message: 'Record not found.' });
         }
 
-        return response.status(200).json({
-            success: true,
-            message: 'Record updated successfully.',
-            data: updatedRecord
-        });
+        return response.status(200).json({ success: true, message: 'Record updated successfully.', data: updatedRecord });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error updating record.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error updating record.', error: error.message });
     }
 };
 
-/**
- * Controller function to delete a record by ID.
- */
 const deleteRemunerationBook = async (request, response) => {
     try {
         const { id } = request.params;
-        const deletedRows = await RemunerationBook.query().deleteById(id);
+        const deletedRows = await request.db('sys_libro_remuneraciones_electrico').where('id', id).delete();
 
         if (deletedRows === 0) {
-            return response.status(404).json({
-                success: false,
-                message: 'Record not found.'
-            });
+            return response.status(404).json({ success: false, message: 'Record not found.' });
         }
 
-        return response.status(200).json({
-            success: true,
-            message: 'Record deleted successfully.'
-        });
+        return response.status(200).json({ success: true, message: 'Record deleted successfully.' });
     } catch (error) {
-        return response.status(500).json({
-            success: false,
-            message: 'Error deleting record.',
-            error: error.message
-        });
+        return response.status(500).json({ success: false, message: 'Error deleting record.', error: error.message });
     }
 };
 
@@ -202,5 +134,5 @@ module.exports = {
     getAllRemunerationBook,
     getRemunerationBookById,
     updateRemunerationBook,
-    deleteRemunerationBook
+    deleteRemunerationBook,
 };

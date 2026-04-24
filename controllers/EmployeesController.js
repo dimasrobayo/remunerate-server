@@ -89,10 +89,7 @@ const getUserById = async (request, response) => {
     const { id } = request.params;
     try {
         const user = await UserPersonalInfo.query().findById(id).whereNull('deleted_at')
-            .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod, paymentMethod.company]')
-            .modifyGraph('addressInformation.community.province.region', builder => {
-                builder.select('id as sys_regions_id');
-            });
+            .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod, paymentMethod.company]');
 
         if (!user) {
             return response.status(404).json({
@@ -124,10 +121,26 @@ const getUserById = async (request, response) => {
  */
 const create = async (request, response) => {
     try {
-        // Inserta el nuevo usuario junto con la información relacionada
-        const newUser = await UserPersonalInfo.query().insertGraph(request.body, {
-            relate: true,  // Asegura que se relacionen correctamente los datos existentes
-            allowRefs: true // Permite la referencia de datos existentes si es necesario
+        const body = request.body;
+
+        // Validación de campos mínimos requeridos
+        if (!body.name || !body.lastname || !body.document_number) {
+            return response.status(400).json({
+                success: false,
+                message: 'nombre, apellido y número de documento son requeridos.'
+            });
+        }
+
+        if (!body.socialInformation?.email) {
+            return response.status(400).json({
+                success: false,
+                message: 'El correo electrónico es requerido.'
+            });
+        }
+
+        const newUser = await UserPersonalInfo.query().insertGraph(body, {
+            relate: true,
+            allowRefs: true
         });
 
         return response.status(200).json({
@@ -136,7 +149,7 @@ const create = async (request, response) => {
             data: newUser
         });
     } catch (error) {
-        console.error('Error creating user:', error); // Mejora la depuración
+        console.error('Error creating user:', error);
         return response.status(500).json({
             success: false,
             message: error.message
@@ -223,11 +236,8 @@ const update = async (request, response) => {
         }
 
         if (addressInformation && addressInformation.length > 0) {
-            // Primero elimina las direcciones antiguas
-            await updatedUser.$relatedQuery('addressInformation').delete();
-    
-            // Procesar cada dirección para extraer y asignar valores
-            const processedAddressInformation = addressInformation.map(({ address, codigo_postal, department_number, housing_type, block, sys_community_id }) => ({
+            const processedAddressInformation = addressInformation.map(({ id, address, codigo_postal, department_number, housing_type, block, sys_community_id }) => ({
+                ...(id ? { id } : {}),
                 address,
                 codigo_postal,
                 department_number,
@@ -235,9 +245,15 @@ const update = async (request, response) => {
                 block,
                 sys_community_id
             }));
-    
-            // Luego agrega las nuevas direcciones
-            await updatedUser.$relatedQuery('addressInformation').insertGraph(processedAddressInformation);
+
+            for (const addr of processedAddressInformation) {
+                if (addr.id) {
+                    await updatedUser.$relatedQuery('addressInformation')
+                        .patchAndFetchById(addr.id, addr);
+                } else {
+                    await updatedUser.$relatedQuery('addressInformation').insert(addr);
+                }
+            }
         }
 
         if (healthPension) {
@@ -343,7 +359,7 @@ const saveAccess = async (req, res) => {
         if (existing) {
             // Update email and optionally password
             const patch = { email: emailLower, updated_at: now };
-            if (password && password.length >= 8) {
+            if (password && password.length >= 6) {
                 patch.password = await bcrypt.hash(password, 10);
             }
             await req.db('users').where({ id: existing.id }).update(patch);
@@ -361,8 +377,8 @@ const saveAccess = async (req, res) => {
         const emailTaken = await req.db('users').where({ email: emailLower }).first();
         if (emailTaken) return res.status(400).json({ success: false, message: 'El email ya está en uso.' });
 
-        if (!password || password.length < 8) {
-            return res.status(400).json({ success: false, message: 'La contraseña debe tener al menos 8 caracteres.' });
+        if (!password || password.length < 6) {
+            return res.status(400).json({ success: false, message: 'La contraseña debe tener al menos 6 caracteres.' });
         }
 
         const hash = await bcrypt.hash(password, 10);
