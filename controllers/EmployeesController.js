@@ -19,15 +19,13 @@ const index = async (request, response) => {
         const users = await UserPersonalInfo.query()
             .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod.company]')
             .whereNull('user_personal_info.deleted_at')
-            .whereExists(
-                request.db('contracts_employees')
-                    .whereRaw('contracts_employees.user_personal_info_id = user_personal_info.id')
-                    .whereNull('contracts_employees.deleted_at')
-            )
             .select(
                 'user_personal_info.*',
                 request.db.raw(
                     '(SELECT COUNT(*) FROM payroll_templates WHERE payroll_templates.user_personal_info_id = user_personal_info.id AND payroll_templates.deleted_at IS NULL) as has_template'
+                ),
+                request.db.raw(
+                    '(SELECT COUNT(*) FROM contracts_employees WHERE contracts_employees.user_personal_info_id = user_personal_info.id AND contracts_employees.deleted_at IS NULL) as has_contract'
                 )
             );
         return response.status(200).json({
