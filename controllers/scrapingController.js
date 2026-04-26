@@ -137,10 +137,11 @@ const updateValoresPrevired = async (req, res) => {
       tope_imponible_sistema_antiguo, escala_1a
     } = req.body;
 
-    const valuesData = await GeneralValues.query();
+    const GV = GeneralValues.bindKnex(req.db);
+    const valuesData = await GV.query();
 
     if (valuesData.length === 0) {
-      const record = await GeneralValues.query().insert({
+      const record = await GV.query().insert({
         value_uf, value_utm, renta_minima, tope_imponible_afp,
         tope_imponible_seguro_cesantia, seguro_invalidez_sobrevivencia,
         tope_imponible_sistema_antiguo, escala_1a, deleted_at: null
@@ -148,7 +149,7 @@ const updateValoresPrevired = async (req, res) => {
       return res.status(200).json({ success: true, message: 'Valores creados exitosamente.', data: record });
     }
 
-    const record = await GeneralValues.query().patchAndFetchById(valuesData[0].id, {
+    const record = await GV.query().patchAndFetchById(valuesData[0].id, {
       value_uf, value_utm, renta_minima, tope_imponible_afp,
       tope_imponible_seguro_cesantia, seguro_invalidez_sobrevivencia,
       tope_imponible_sistema_antiguo, escala_1a,
@@ -164,7 +165,8 @@ const updateValoresPrevired = async (req, res) => {
 
 const getValoresFromDB = async (req, res) => {
   try {
-    const valuesData = await GeneralValues.query().orderBy('id', 'desc').first();
+    const GV = GeneralValues.bindKnex(req.db);
+    const valuesData = await GV.query().orderBy('id', 'desc').first();
     if (!valuesData) {
       return res.status(404).json({ success: false, message: 'No hay valores registrados.' });
     }
