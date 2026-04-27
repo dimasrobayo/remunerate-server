@@ -171,11 +171,9 @@ class PayrollTemplateController {
         data: updatedPayrollTemplate
       });
     } catch (error) {
-      console.log(error);
       return res.status(500).json({
         success: false,
-        message: 'Error updating payroll template.',
-        error: error.message
+        message: error.message
       });
     }
   }
@@ -184,7 +182,6 @@ class PayrollTemplateController {
   async destroy(req, res) {
     try {
       const { id } = req.params;
-      console.log('Deleting payroll template with id:', id);
       const deletedAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
   
       const updatedRows = await PayrollTemplate.query().patchAndFetchById(id, { deleted_at: deletedAt });

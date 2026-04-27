@@ -4,7 +4,7 @@
  *
  * Variables disponibles en fórmulas:
  *   $sueldoBase      - sueldo base del contrato
- *   $totalHabe       - suma de haberes afectos (21xx)
+ *   $totalHabe       - suma de haberes afectos (21xx) — base imponible AFP/Salud/Cesantía
  *   $totalHabeExento - suma de haberes exentos (23xx)
  *   $ingresoMini     - renta mínima (sys_general_values)
  *   $uf              - valor UF (sys_general_values)
@@ -16,6 +16,7 @@
  */
 
 // payroll_templates_type: 1=Haberes Afectos, 2=Haberes Exentos, 3=Descuentos Legales, 4=Otros Descuentos
+// Esta categoría es la fuente de verdad para clasificar cada concepto de la planilla.
 const TYPES = {
     HABER_AFECTO:   1,
     HABER_EXENTO:   2,
@@ -23,18 +24,12 @@ const TYPES = {
     OTRO_DESCUENTO: 4,
 };
 
-// Fallback por código LRE cuando no hay payroll_templates_type
-const CODES = {
-    HABER_AFECTO:  (code) => code.startsWith('21'),
-    HABER_EXENTO:  (code) => code.startsWith('23'),
-    DESC_LEGAL:    (code) => code.startsWith('31'),
-    OTRO_DESCUENTO:(code) => code.startsWith('32') || code.startsWith('33'),
-};
-
-const isHaberAfecto   = (pt) => pt.payroll_templates_type === TYPES.HABER_AFECTO   || CODES.HABER_AFECTO(pt._code);
-const isHaberExento   = (pt) => pt.payroll_templates_type === TYPES.HABER_EXENTO   || CODES.HABER_EXENTO(pt._code);
-const isDescLegal     = (pt) => pt.payroll_templates_type === TYPES.DESC_LEGAL     || CODES.DESC_LEGAL(pt._code);
-const isOtroDescuento = (pt) => pt.payroll_templates_type === TYPES.OTRO_DESCUENTO || CODES.OTRO_DESCUENTO(pt._code);
+// Clasificación por payroll_templates_type (definido en la planilla del empleado)
+// Es la fuente de verdad: el usuario eligió explícitamente la categoría al cargar el concepto.
+const isHaberAfecto   = (pt) => pt.payroll_templates_type === TYPES.HABER_AFECTO;
+const isHaberExento   = (pt) => pt.payroll_templates_type === TYPES.HABER_EXENTO;
+const isDescLegal     = (pt) => pt.payroll_templates_type === TYPES.DESC_LEGAL;
+const isOtroDescuento = (pt) => pt.payroll_templates_type === TYPES.OTRO_DESCUENTO;
 
 /**
  * Evalúa una fórmula string reemplazando variables y funciones.
@@ -47,9 +42,9 @@ const evalFormula = (formula, vars) => {
 
     let expr = formula;
 
-    // Reemplazar variables $nombre
+    // Reemplazar variables $nombre (case-insensitive)
     Object.entries(vars).forEach(([key, value]) => {
-        expr = expr.replace(new RegExp('\\$' + key, 'g'), value);
+        expr = expr.replace(new RegExp('\\$' + key, 'gi'), value);
     });
 
     // Soporte para min() y max()
@@ -140,7 +135,10 @@ const calculatePayroll = (payrollTemplates, contract, healthPension, generalValu
     });
 
     // Paso 3: calcular descuentos legales por código
-    const sueldoImponible = Math.min(sueldoBase, topAfp);
+    // Base imponible = totalHabe (todos los haberes afectos, incluye gratificación y otros)
+    // topado al tope imponible AFP según art. 16 DL 3.500
+    const baseImponibleAfp      = Math.min(totalHabe, topAfp);
+    const baseImponibleCesantia = Math.min(totalHabe, topCesantia);
 
     const final = withFormulas.map(pt => {
         const code = pt._code;
@@ -148,16 +146,17 @@ const calculatePayroll = (payrollTemplates, contract, healthPension, generalValu
 
         // Solo calcular si no tiene monto manual ni fórmula
         if (!amount && !pt.sysConcept?.formula) {
-            if (code === '3141') { // Cotización AFP
-                amount = Math.round(sueldoImponible * (pctAfp / 100));
-            } else if (code === '3143') { // Cotización Salud
-                amount = Math.round(sueldoImponible * (pctSalud / 100));
-            } else if (code === '3151') { // Seguro Cesantía (trabajador 0.6%)
-                const base = Math.min(sueldoBase, topCesantia);
-                amount = Math.round(base * 0.006);
-            } else if (code === '3161') { // Impuesto Único (simplificado - exento si < 13.5 UTM)
-                const baseImponible = totalHabe - Math.round(sueldoImponible * (pctAfp / 100)) - Math.round(sueldoImponible * (pctSalud / 100));
-                amount = calcularImpuestoUnico(baseImponible, utm);
+            if (code === '3141') { // Cotización AFP (base: totalHabe afectos topado)
+                amount = Math.round(baseImponibleAfp * (pctAfp / 100));
+            } else if (code === '3143') { // Cotización Salud (base: totalHabe afectos topado)
+                amount = Math.round(baseImponibleAfp * (pctSalud / 100));
+            } else if (code === '3151') { // Seguro Cesantía trabajador 0.6% (base: totalHabe topado)
+                amount = Math.round(baseImponibleCesantia * 0.006);
+            } else if (code === '3161') { // Impuesto Único (base imponible = totalHabe - AFP - Salud)
+                const descAfp   = Math.round(baseImponibleAfp * (pctAfp / 100));
+                const descSalud = Math.round(baseImponibleAfp * (pctSalud / 100));
+                const baseImpuesto = totalHabe - descAfp - descSalud;
+                amount = calcularImpuestoUnico(baseImpuesto, utm);
             }
         }
 
