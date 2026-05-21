@@ -18,4 +18,12 @@ module.exports = (app, upload) => {
     app.get('/api/roles', auth, requireRole('admin'), usersController.getRoles);
     app.get('/api/users/withRoles', auth, requireRole('admin'), usersController.getUsersWithRoles);
     app.put('/api/users/:id/role', auth, requireRole('admin'), usersController.assignRole);
+
+    // Permission management — admin only
+    app.get('/api/permissions/modules',           auth, requireRole('admin'), usersController.getModulesWithPermissions);
+    app.get('/api/permissions/role/:roleId',      auth, requireRole('admin'), usersController.getRolePermissions);
+    app.put('/api/permissions/role/:roleId',      auth, requireRole('admin'), usersController.updateRolePermissions);
+    app.get('/api/permissions/user/:userId',      auth, requireRole('admin'), usersController.getUserOverrides);
+    app.put('/api/permissions/user/:userId',      auth, requireRole('admin'), usersController.updateUserOverrides);
+    app.get('/api/permissions/resolved/:userId',  auth,                       usersController.getResolvedPermissions);
 }

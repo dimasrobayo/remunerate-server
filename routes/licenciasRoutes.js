@@ -1,24 +1,17 @@
 const LicenciasController = require('../controllers/LicenciasController');
 const passport = require('passport');
-const { requireRole } = require('../middleware/roleMiddleware');
+const { requirePermission } = require('../middleware/permissionMiddleware');
 
 const auth = passport.authenticate('jwt', { session: false });
 
 module.exports = (app) => {
-    // Catálogo de tipos
-    app.get('/api/licencias/tipos',                   auth, LicenciasController.tipos);
-
-    // Preview subsidio (sin guardar)
-    app.get('/api/licencias/preview-subsidio',        auth, LicenciasController.previewSubsidio);
-
-    // Historial de un empleado
-    app.get('/api/licencias/employee/:employeeId',    auth, LicenciasController.byEmployee);
-
-    // CRUD general
-    app.get('/api/licencias',                         auth, LicenciasController.index);
-    app.get('/api/licencias/:id',                     auth, LicenciasController.show);
-    app.post('/api/licencias',                        auth, requireRole('admin'), LicenciasController.create);
-    app.put('/api/licencias/:id',                     auth, requireRole('admin'), LicenciasController.update);
-    app.patch('/api/licencias/:id/status',            auth, requireRole('admin'), LicenciasController.changeStatus);
-    app.delete('/api/licencias/:id',                  auth, requireRole('admin'), LicenciasController.destroy);
+    app.get('/api/licencias/tipos',                auth, requirePermission('licencias', 'list'),   LicenciasController.tipos);
+    app.get('/api/licencias/preview-subsidio',     auth, requirePermission('licencias', 'list'),   LicenciasController.previewSubsidio);
+    app.get('/api/licencias/employee/:employeeId', auth, requirePermission('licencias', 'list'),   LicenciasController.byEmployee);
+    app.get('/api/licencias',                      auth, requirePermission('licencias', 'list'),   LicenciasController.index);
+    app.get('/api/licencias/:id',                  auth, requirePermission('licencias', 'list'),   LicenciasController.show);
+    app.post('/api/licencias',                     auth, requirePermission('licencias', 'create'), LicenciasController.create);
+    app.put('/api/licencias/:id',                  auth, requirePermission('licencias', 'update'), LicenciasController.update);
+    app.patch('/api/licencias/:id/status',         auth, requirePermission('licencias', 'approve'), LicenciasController.changeStatus);
+    app.delete('/api/licencias/:id',               auth, requirePermission('licencias', 'delete'), LicenciasController.destroy);
 };

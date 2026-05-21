@@ -10,6 +10,7 @@ const UserSocialInfo = require('../models/UserSocialInfo');
 const UserRoles = require('../models/UserRoles');
 const UserCivilianInfo = require('../models/UserCivilianInfo');
 const UserHealthInfo = require('../models/UserHealthInfo');
+const { resolveUserPermissions } = require('../middleware/permissionMiddleware');
 
 /**
 * Controller function to handle login route.
@@ -49,6 +50,15 @@ const login = async (request, response) => {
             const token = jwt.sign({ id: user.id, email: user.email, domain }, keys.secretOrKey, {});
 
             const pi = user.personalInfo || {};
+
+            // Resolver permisos efectivos (rol + overrides individuales)
+            let permissions = {};
+            try {
+                permissions = await resolveUserPermissions(request.db, user.id);
+            } catch (_) {
+                // Si las tablas RBAC aún no existen, continuar sin permisos granulares
+            }
+
             const data = {
                 id: user.id,
                 name: pi.name || user.email,
@@ -63,6 +73,7 @@ const login = async (request, response) => {
                 myColor: user.my_color,
                 session_token: `JWT ${token}`,
                 roles: user.roles,
+                permissions,
                 civilian_information: pi.civilianInformation || null,
                 social_information: pi.socialInformation || null,
                 health_information: pi.healthInformation || null,
@@ -723,6 +734,123 @@ const assignRole = async (req, res) => {
     }
 };
 
+/**
+ * GET /api/permissions/resolved/:userId
+ * Retorna los permisos efectivos resueltos del usuario (rol + overrides).
+ * Usado por el frontend para refrescar permisos sin re-login.
+ */
+const getResolvedPermissions = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        const permissions = await resolveUserPermissions(req.db, parseInt(userId));
+        return res.status(200).json({ success: true, data: permissions });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * GET /api/permissions/modules
+ * Retorna todos los módulos con sus permisos disponibles.
+ */
+const getModulesWithPermissions = async (req, res) => {
+    try {
+        const modules = await req.db('sys_modules as sm')
+            .leftJoin('sys_permissions as sp', 'sp.module_id', 'sm.id')
+            .orderBy(['sm.sort_order', 'sp.id'])
+            .select('sm.id as module_id', 'sm.slug', 'sm.name as module_name', 'sm.icon',
+                    'sp.id as permission_id', 'sp.action');
+
+        // Agrupar por módulo
+        const grouped = {};
+        for (const row of modules) {
+            if (!grouped[row.module_id]) {
+                grouped[row.module_id] = {
+                    id: row.module_id, slug: row.slug,
+                    name: row.module_name, icon: row.icon,
+                    permissions: []
+                };
+            }
+            if (row.permission_id) {
+                grouped[row.module_id].permissions.push({ id: row.permission_id, action: row.action });
+            }
+        }
+        return res.status(200).json({ success: true, data: Object.values(grouped) });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * GET /api/permissions/role/:roleId
+ * Retorna los permission_ids asignados a un rol.
+ */
+const getRolePermissions = async (req, res) => {
+    try {
+        const { roleId } = req.params;
+        const rows = await req.db('role_permissions').where({ role_id: roleId }).select('permission_id');
+        return res.status(200).json({ success: true, data: rows.map(r => r.permission_id) });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * PUT /api/permissions/role/:roleId
+ * Reemplaza los permisos de un rol completo.
+ * Body: { permissionIds: [1,2,3,...] }
+ */
+const updateRolePermissions = async (req, res) => {
+    const { roleId } = req.params;
+    const { permissionIds = [] } = req.body;
+    try {
+        await req.db('role_permissions').where({ role_id: roleId }).delete();
+        if (permissionIds.length > 0) {
+            await req.db('role_permissions').insert(
+                permissionIds.map(pid => ({ role_id: roleId, permission_id: pid }))
+            );
+        }
+        return res.status(200).json({ success: true, message: 'Permisos del rol actualizados.' });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * GET /api/permissions/user/:userId
+ * Retorna los overrides individuales del usuario.
+ */
+const getUserOverrides = async (req, res) => {
+    try {
+        const { userId } = req.params;
+        const rows = await req.db('user_permissions').where({ user_id: userId }).select('permission_id', 'granted');
+        return res.status(200).json({ success: true, data: rows });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+/**
+ * PUT /api/permissions/user/:userId
+ * Reemplaza los overrides individuales del usuario.
+ * Body: { overrides: [{ permissionId, granted }] }
+ */
+const updateUserOverrides = async (req, res) => {
+    const { userId } = req.params;
+    const { overrides = [] } = req.body;
+    try {
+        await req.db('user_permissions').where({ user_id: userId }).delete();
+        if (overrides.length > 0) {
+            await req.db('user_permissions').insert(
+                overrides.map(o => ({ user_id: userId, permission_id: o.permissionId, granted: o.granted }))
+            );
+        }
+        return res.status(200).json({ success: true, message: 'Overrides del usuario actualizados.' });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
 module.exports = {
     login,
     register,
@@ -734,4 +862,10 @@ module.exports = {
     getRoles,
     getUsersWithRoles,
     assignRole,
+    getModulesWithPermissions,
+    getRolePermissions,
+    updateRolePermissions,
+    getUserOverrides,
+    updateUserOverrides,
+    getResolvedPermissions,
 }

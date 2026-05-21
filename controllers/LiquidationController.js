@@ -114,7 +114,44 @@ const calculate = async (req, res) => {
             .whereNull('deleted_at');
         const montoHorasExtra = horasExtra.reduce((sum, h) => sum + parseFloat(h.monto || 0), 0);
 
-        const liquidoAPagar = totalHaberes + montoHorasExtra - totalDescuentos - descuentoPrestamos;
+        // Licencias médicas autorizadas/pagadas que se solapan con el período
+        const periodoInicio = new Date(parseInt(year), parseInt(month) - 1, 1);
+        const periodoFin    = new Date(parseInt(year), parseInt(month), 0); // último día del mes
+
+        const licencias = await req.db('user_licencias_medicas')
+            .where('user_personal_info_id', parseInt(userId))
+            .whereIn('status', ['autorizada', 'pagada'])
+            .whereNull('deleted_at')
+            .where('fecha_inicio', '<=', periodoFin.toISOString().slice(0, 10))
+            .where('fecha_fin',    '>=', periodoInicio.toISOString().slice(0, 10));
+
+        // Tipos con goce parcial (3 días cargo empleador): 1, 2, 3, 8, 10, 11
+        const TIPOS_CON_GOCE = [1, 2, 3, 8, 10, 11];
+
+        let diasLicencia       = 0;
+        let descuentoLicencias = 0;
+
+        for (const lic of licencias) {
+            const licInicio = new Date(lic.fecha_inicio);
+            const licFin    = new Date(lic.fecha_fin);
+
+            // Recortar al período del mes
+            const efectivoInicio = licInicio < periodoInicio ? periodoInicio : licInicio;
+            const efectivoFin    = licFin    > periodoFin    ? periodoFin    : licFin;
+
+            const diasEnMes = Math.round((efectivoFin - efectivoInicio) / (1000 * 60 * 60 * 24)) + 1;
+            if (diasEnMes <= 0) continue;
+
+            const diasConGoce = TIPOS_CON_GOCE.includes(parseInt(lic.tipo_licencia))
+                ? Math.min(parseInt(lic.dias_con_goce) || 3, diasEnMes)
+                : 0;
+            const diasSinGoce = Math.max(0, diasEnMes - diasConGoce);
+
+            diasLicencia       += diasEnMes;
+            descuentoLicencias += Math.round((diasSinGoce / 30) * totalHaberesImponibles);
+        }
+
+        const liquidoAPagar = totalHaberes + montoHorasExtra - totalDescuentos - descuentoPrestamos - descuentoLicencias;
 
         // Snapshot de datos para auditoría
         const employeeData = {
@@ -144,9 +181,12 @@ const calculate = async (req, res) => {
             total_descuentos_legal:    totalDescuentosLegal,
             total_otros_descuentos:    totalOtrosDescuentos,
             total_haberes:             totalHaberes + montoHorasExtra,
-            total_descuentos:          totalDescuentos + descuentoPrestamos,
+            total_descuentos:          totalDescuentos + descuentoPrestamos + descuentoLicencias,
             descuento_prestamos:       descuentoPrestamos,
             monto_horas_extra:         montoHorasExtra,
+            descuento_licencias:       descuentoLicencias,
+            dias_licencia:             diasLicencia,
+            licencias_data:            JSON.stringify(licencias),
             liquido_a_pagar:           liquidoAPagar,
             status:                    'draft',
             calculation_date:          new Date().toISOString().slice(0, 19).replace('T', ' '),

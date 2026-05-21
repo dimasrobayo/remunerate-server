@@ -1,10 +1,12 @@
 const ContractsController = require("../controllers/ContractsController");
 const passport = require('passport');
+const { requirePermission } = require('../middleware/permissionMiddleware');
+
+const auth = passport.authenticate('jwt', { session: false });
 
 module.exports = (app) => {
-    // Rutas para contracts
-    app.get('/api/contracts/:id', passport.authenticate('jwt', { session: false }), ContractsController.index);
-    app.post('/api/contracts/create', passport.authenticate('jwt', { session: false }), ContractsController.create);
-    app.put('/api/contracts/update/:id', passport.authenticate('jwt', { session: false }), ContractsController.update);
-    app.delete('/api/contracts/delete/:id', passport.authenticate('jwt', { session: false }), ContractsController.softDelete);
+    app.get('/api/contracts/:id',        auth, requirePermission('contracts', 'list'),   ContractsController.index);
+    app.post('/api/contracts/create',    auth, requirePermission('contracts', 'create'), ContractsController.create);
+    app.put('/api/contracts/update/:id', auth, requirePermission('contracts', 'update'), ContractsController.update);
+    app.delete('/api/contracts/delete/:id', auth, requirePermission('contracts', 'delete'), ContractsController.softDelete);
 };

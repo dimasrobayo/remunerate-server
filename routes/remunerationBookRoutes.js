@@ -1,15 +1,15 @@
 const remunerationBookController = require("../controllers/remunerationBookController");
 const passport = require('passport');
-const { requireRole } = require('../middleware/roleMiddleware');
+const { requirePermission } = require('../middleware/permissionMiddleware');
 
 const auth = passport.authenticate('jwt', { session: false });
 
 module.exports = (app) => {
-    app.get('/api/remunerationbook', auth, remunerationBookController.getAllRemunerationBook);
-    app.get('/api/remunerationbook/listtypelre', auth, remunerationBookController.getAllTypeLRE);
-    app.get('/api/remunerationbook/listbynottype/:type', auth, remunerationBookController.listbynottype);
-    app.get('/api/remunerationbook/remunerationbookbyid/:id', auth, remunerationBookController.getRemunerationBookById);
-    app.post('/api/remunerationbook/create', auth, requireRole('admin'), remunerationBookController.createRemunerationBook);
-    app.put('/api/remunerationbook/update/:id', auth, requireRole('admin'), remunerationBookController.updateRemunerationBook);
-    app.delete('/api/remunerationbook/delete/:id', auth, requireRole('admin'), remunerationBookController.deleteRemunerationBook);
-}
+    app.get('/api/remunerationbook',                            auth, requirePermission('remunerationbook', 'list'),   remunerationBookController.getAllRemunerationBook);
+    app.get('/api/remunerationbook/listtypelre',                auth, requirePermission('remunerationbook', 'list'),   remunerationBookController.getAllTypeLRE);
+    app.get('/api/remunerationbook/listbynottype/:type',        auth, requirePermission('remunerationbook', 'list'),   remunerationBookController.listbynottype);
+    app.get('/api/remunerationbook/remunerationbookbyid/:id',   auth, requirePermission('remunerationbook', 'list'),   remunerationBookController.getRemunerationBookById);
+    app.post('/api/remunerationbook/create',                    auth, requirePermission('remunerationbook', 'create'), remunerationBookController.createRemunerationBook);
+    app.put('/api/remunerationbook/update/:id',                 auth, requirePermission('remunerationbook', 'update'), remunerationBookController.updateRemunerationBook);
+    app.delete('/api/remunerationbook/delete/:id',              auth, requirePermission('remunerationbook', 'delete'), remunerationBookController.deleteRemunerationBook);
+};
