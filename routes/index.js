@@ -23,7 +23,9 @@ const prestamosRoutes   = require('./prestamosRoutes');
 const bancoRoutes       = require('./bancoRoutes');
 const licenciasRoutes   = require('./licenciasRoutes');
 const horasExtraRoutes  = require('./horasExtraRoutes');
-const mobileRoutes      = require('./mobileRoutes');
+const asistenciaRoutes      = require('./asistenciaRoutes');
+const notificationsRoutes   = require('./notificationsRoutes');
+const mobileRoutes          = require('./mobileRoutes');
 
 module.exports = (app, upload) => {
     userRoutes(app, upload);
@@ -51,5 +53,7 @@ module.exports = (app, upload) => {
     bancoRoutes(app);
     licenciasRoutes(app);
     horasExtraRoutes(app);
+    asistenciaRoutes(app);
+    notificationsRoutes(app);
     mobileRoutes(app);
 };

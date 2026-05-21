@@ -114,6 +114,31 @@ const calculate = async (req, res) => {
             .whereNull('deleted_at');
         const montoHorasExtra = horasExtra.reduce((sum, h) => sum + parseFloat(h.monto || 0), 0);
 
+        // Ausencias injustificadas del período (descuento proporcional)
+        const ausencias = await req.db('user_asistencia')
+            .where('user_personal_info_id', parseInt(userId))
+            .where('year',  parseInt(year))
+            .where('month', parseInt(month))
+            .where('tipo', 'ausencia')
+            .where('con_justificacion', 0)
+            .whereNull('deleted_at');
+        const diasAusencia      = ausencias.reduce((s, a) => s + parseFloat(a.dias || 0), 0);
+        const descuentoAusencia = Math.round((diasAusencia / 30) * totalHaberesImponibles);
+
+        // Atrasos injustificados del período (descuento proporcional por minutos)
+        const atrasos = await req.db('user_asistencia')
+            .where('user_personal_info_id', parseInt(userId))
+            .where('year',  parseInt(year))
+            .where('month', parseInt(month))
+            .where('tipo', 'atraso')
+            .where('con_justificacion', 0)
+            .whereNull('deleted_at');
+        const minutosAtraso      = atrasos.reduce((s, a) => s + parseInt(a.minutos_atraso || 0), 0);
+        // 1 día laboral = 8 horas = 480 minutos
+        const descuentoAtraso    = Math.round((minutosAtraso / 480) * (totalHaberesImponibles / 30));
+
+        const descuentoAsistencia = descuentoAusencia + descuentoAtraso;
+
         // Licencias médicas autorizadas/pagadas que se solapan con el período
         const periodoInicio = new Date(parseInt(year), parseInt(month) - 1, 1);
         const periodoFin    = new Date(parseInt(year), parseInt(month), 0); // último día del mes
@@ -151,7 +176,7 @@ const calculate = async (req, res) => {
             descuentoLicencias += Math.round((diasSinGoce / 30) * totalHaberesImponibles);
         }
 
-        const liquidoAPagar = totalHaberes + montoHorasExtra - totalDescuentos - descuentoPrestamos - descuentoLicencias;
+        const liquidoAPagar = totalHaberes + montoHorasExtra - totalDescuentos - descuentoPrestamos - descuentoLicencias - descuentoAsistencia;
 
         // Snapshot de datos para auditoría
         const employeeData = {
@@ -181,12 +206,15 @@ const calculate = async (req, res) => {
             total_descuentos_legal:    totalDescuentosLegal,
             total_otros_descuentos:    totalOtrosDescuentos,
             total_haberes:             totalHaberes + montoHorasExtra,
-            total_descuentos:          totalDescuentos + descuentoPrestamos + descuentoLicencias,
+            total_descuentos:          totalDescuentos + descuentoPrestamos + descuentoLicencias + descuentoAsistencia,
             descuento_prestamos:       descuentoPrestamos,
             monto_horas_extra:         montoHorasExtra,
             descuento_licencias:       descuentoLicencias,
             dias_licencia:             diasLicencia,
             licencias_data:            JSON.stringify(licencias),
+            descuento_asistencia:      descuentoAsistencia,
+            dias_ausencia:             diasAusencia,
+            minutos_atraso:            minutosAtraso,
             liquido_a_pagar:           liquidoAPagar,
             status:                    'draft',
             calculation_date:          new Date().toISOString().slice(0, 19).replace('T', ' '),
@@ -398,4 +426,93 @@ const history = async (req, res) => {
     }
 };
 
-module.exports = { calculate, index, show, approve, markPaid, destroy, history };
+/**
+ * Genera los datos del Certificado de Renta Anual Art. 23 LIR
+ * para un empleado y año determinado.
+ */
+const certificado = async (req, res) => {
+    try {
+        const { employeeId } = req.params;
+        const { year } = req.query;
+
+        if (!year) {
+            return res.status(400).json({ success: false, message: 'year es requerido.' });
+        }
+
+        const employee = await UserPersonalInfo.query().findById(employeeId);
+        if (!employee) {
+            return res.status(404).json({ success: false, message: 'Empleado no encontrado.' });
+        }
+
+        // Solo liquidaciones aprobadas o pagadas del año
+        const records = await MonthlyPayroll.query()
+            .where({ employee_id: employeeId, year: parseInt(year) })
+            .whereIn('status', ['approved', 'paid'])
+            .orderBy('month', 'asc');
+
+        // Sumar por mes
+        const meses = records.map(r => ({
+            month:                    r.month,
+            total_haberes_imponibles: parseFloat(r.total_haberes_imponibles) || 0,
+            total_haberes_exentos:    parseFloat(r.total_haberes_exentos)    || 0,
+            total_descuentos_legal:   parseFloat(r.total_descuentos_legal)   || 0,
+            total_otros_descuentos:   parseFloat(r.total_otros_descuentos)   || 0,
+            descuento_prestamos:      parseFloat(r.descuento_prestamos)      || 0,
+            descuento_licencias:      parseFloat(r.descuento_licencias)      || 0,
+            monto_horas_extra:        parseFloat(r.monto_horas_extra)        || 0,
+            liquido_a_pagar:          parseFloat(r.liquido_a_pagar)          || 0,
+            // Impuesto retenido: viene en descuentos legales (código 3161)
+            impuesto_retenido: (() => {
+                try {
+                    const templates = r.payroll_template ? JSON.parse(r.payroll_template) : [];
+                    const imp = templates.find(t => t.sysConcept?.remunerationBook?.code === '3161');
+                    return parseFloat(imp?.amount) || 0;
+                } catch { return 0; }
+            })(),
+        }));
+
+        const totales = {
+            total_haberes_imponibles: meses.reduce((s, m) => s + m.total_haberes_imponibles, 0),
+            total_haberes_exentos:    meses.reduce((s, m) => s + m.total_haberes_exentos,    0),
+            total_descuentos_legal:   meses.reduce((s, m) => s + m.total_descuentos_legal,   0),
+            monto_horas_extra:        meses.reduce((s, m) => s + m.monto_horas_extra,        0),
+            descuento_licencias:      meses.reduce((s, m) => s + m.descuento_licencias,      0),
+            liquido_a_pagar:          meses.reduce((s, m) => s + m.liquido_a_pagar,          0),
+            impuesto_retenido:        meses.reduce((s, m) => s + m.impuesto_retenido,        0),
+            meses_trabajados:         meses.length,
+        };
+
+        // Datos del empleador desde el primer contrato encontrado
+        // Empresa del empleado: user_payment_method → sys_companies
+        const paymentMethod = await req.db('user_payment_method')
+            .where('user_personal_info_id', employeeId)
+            .first();
+        const empresa = paymentMethod?.sys_companies_id
+            ? await req.db('sys_companies').where('id', paymentMethod.sys_companies_id).first()
+            : null;
+
+        return res.status(200).json({
+            success: true,
+            data: {
+                year: parseInt(year),
+                employee: {
+                    id:              employee.id,
+                    name:            employee.name,
+                    lastname:        employee.lastname,
+                    mother_lastname: employee.mother_lastname,
+                    document_number: employee.document_number,
+                },
+                empresa: empresa ? {
+                    name: empresa.business_name,
+                    rut:  empresa.national_identifier,
+                } : null,
+                meses,
+                totales,
+            }
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al generar certificado.', error: error.message });
+    }
+};
+
+module.exports = { calculate, index, show, approve, markPaid, destroy, history, certificado };
