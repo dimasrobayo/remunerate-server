@@ -78,10 +78,17 @@ const generateLRE = async (req, res) => {
             const [rutNum, rutDV] = rut.includes('.') ? rut.split('.') : [rut.slice(0, -1), rut.slice(-1)];
 
             // Aportes empleador calculados (no almacenados como plantilla)
-            const sueldoBase       = contract.sueldo_base || 0;
-            const pctAfp           = afp.value || 0;
-            const afpEmpleador     = Math.round(sueldoBase * 0.0157); // SIS + parte empleador
+            const sueldoBase        = contract.sueldo_base || 0;
+            const pctAfp            = afp.value || 0;
+            const afpEmpleador      = Math.round(sueldoBase * 0.0157); // SIS + parte empleador
             const cesantiaEmpleador = Math.round(sueldoBase * 0.024); // 2.4% empleador
+
+            // Columnas calculadas por el motor de liquidación (eventos del mes)
+            const n = v => parseFloat(v) || 0;
+            const montoHorasExtra     = n(liq.monto_horas_extra);
+            const descuentoPrestamos  = n(liq.descuento_prestamos);
+            const descuentoLicencias  = n(liq.descuento_licencias);
+            const descuentoAsistencia = n(liq.descuento_asistencia);
 
             const row = [
                 rutNum || '',
@@ -99,7 +106,7 @@ const generateLRE = async (req, res) => {
                 salud.equivalencia_previred || '',
                 // Haberes afectos
                 getAmount('2101') || sueldoBase,
-                getAmount('2102'),
+                getAmount('2102') + montoHorasExtra,
                 getAmount('2103'),
                 getAmount('2106'),
                 // Haberes exentos
@@ -110,8 +117,8 @@ const generateLRE = async (req, res) => {
                 getAmount('3143'),
                 getAmount('3151'),
                 getAmount('3161'),
-                // Otros descuentos
-                getAmount('3185'),
+                // Otros descuentos (incluye préstamos, licencias y asistencia del mes)
+                getAmount('3185') + descuentoPrestamos + descuentoLicencias + descuentoAsistencia,
                 // Aportes empleador
                 afpEmpleador,
                 cesantiaEmpleador,
@@ -270,15 +277,20 @@ const previewLRE = async (req, res) => {
                 liquido:         n(liq.liquido_a_pagar),
                 status:          liq.status,
                 conceptos: {
-                    sueldoBase:    getAmount('2101') || n(details.contract?.sueldo_base),
-                    gratificacion: getAmount('2106'),
-                    colacion:      getAmount('2301'),
-                    movilizacion:  getAmount('2302'),
-                    afpDesc:       getAmount('3141'),
-                    salud:         getAmount('3143'),
-                    cesantia:      getAmount('3151'),
-                    impuesto:      getAmount('3161'),
-                    otrosDesc:     getAmount('3185'),
+                    sueldoBase:       getAmount('2101') || n(details.contract?.sueldo_base),
+                    sobresueldo:      getAmount('2102') + n(liq.monto_horas_extra),
+                    gratificacion:    getAmount('2106'),
+                    colacion:         getAmount('2301'),
+                    movilizacion:     getAmount('2302'),
+                    afpDesc:          getAmount('3141'),
+                    salud:            getAmount('3143'),
+                    cesantia:         getAmount('3151'),
+                    impuesto:         getAmount('3161'),
+                    otrosDesc:        getAmount('3185') + n(liq.descuento_prestamos) + n(liq.descuento_licencias) + n(liq.descuento_asistencia),
+                    horasExtra:       n(liq.monto_horas_extra),
+                    descPrestamos:    n(liq.descuento_prestamos),
+                    descLicencias:    n(liq.descuento_licencias),
+                    descAsistencia:   n(liq.descuento_asistencia),
                 }
             };
         });
