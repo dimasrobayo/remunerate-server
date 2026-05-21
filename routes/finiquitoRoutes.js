@@ -10,6 +10,7 @@ module.exports = (app) => {
     app.get('/api/finiquitos/contracts/:employeeId',    auth, requirePermission('finiquitos', 'list'),   FiniquitoController.getContractsByEmployee);
     app.get('/api/finiquitos',                          auth, requirePermission('finiquitos', 'list'),   FiniquitoController.index);
     app.post('/api/finiquitos',                         auth, requirePermission('finiquitos', 'create'), FiniquitoController.create);
+    app.get('/api/finiquitos/:id/empresa',               auth, requirePermission('finiquitos', 'list'),   FiniquitoController.getEmpresa);
     app.get('/api/finiquitos/:id',                      auth, requirePermission('finiquitos', 'list'),   FiniquitoController.getById);
     app.put('/api/finiquitos/:id',                      auth, requirePermission('finiquitos', 'update'), FiniquitoController.update);
     app.patch('/api/finiquitos/:id/sign',               auth, requirePermission('finiquitos', 'update'), FiniquitoController.sign);

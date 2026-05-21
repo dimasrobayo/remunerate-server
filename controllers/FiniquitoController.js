@@ -239,4 +239,34 @@ const getContractsByEmployee = async (req, res) => {
     }
 };
 
-module.exports = { calculate, create, update, index, getById, getByEmployee, getContractsByEmployee, sign, softDelete };
+/**
+ * GET /api/finiquitos/:id/empresa
+ * Retorna datos del empleador para la carta de aviso de despido.
+ */
+const getEmpresa = async (req, res) => {
+    try {
+        const finiquito = await req.db('user_finiquitos').where('id', req.params.id).whereNull('deleted_at').first();
+        if (!finiquito) return res.status(404).json({ success: false, message: 'Finiquito no encontrado.' });
+
+        const paymentMethod = await req.db('user_payment_method')
+            .where('user_personal_info_id', finiquito.user_personal_info_id)
+            .first();
+
+        const empresa = paymentMethod?.sys_companies_id
+            ? await req.db('sys_companies').where('id', paymentMethod.sys_companies_id).first()
+            : null;
+
+        return res.json({
+            success: true,
+            data: empresa ? {
+                name:    empresa.business_name   || empresa.name || 'Sin información',
+                rut:     empresa.national_identifier || '',
+                address: empresa.address         || '',
+            } : { name: 'Sin información', rut: '', address: '' },
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+module.exports = { calculate, create, update, index, getById, getByEmployee, getContractsByEmployee, sign, softDelete, getEmpresa };

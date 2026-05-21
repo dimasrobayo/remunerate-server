@@ -442,4 +442,69 @@ const generateMonthlyExcel = async (req, res) => {
     }
 };
 
-module.exports = { generateMonthlyExcel, anualSummary, empleadosAnual, empleadosAnualExcel, anualExcel };
+/**
+ * GET /api/reports/costo-empleador?year=2026
+ * Costo total del empleador por mes: líquido + cotizaciones patronales estimadas.
+ * Seguro cesantía empleador: 2.4% indefinido / 3.0% plazo fijo (tope imponible AFC)
+ * Mutual: cotizacion_mutual % de la empresa (desde sys_companies)
+ */
+const costoEmpleador = async (req, res) => {
+    try {
+        const year = parseInt(req.query.year || new Date().getFullYear());
+
+        // Tasa mutual de la primera empresa del tenant
+        const empresa = await req.db('sys_companies').first();
+        const tasaMutual = parseFloat(empresa?.cotizacion_mutual) || 0.93; // 0.93% base legal
+
+        const resultado = [];
+
+        for (let m = 1; m <= 12; m++) {
+            const rows = await req.db('monthly_payrolls as mp')
+                .leftJoin('contracts_employees as c', function () {
+                    this.on(req.db.raw('c.user_personal_info_id = mp.employee_id'))
+                        .andOn(req.db.raw('c.status = 1'))
+                        .andOnNull('c.deleted_at');
+                })
+                .where({ 'mp.year': year, 'mp.month': m })
+                .whereIn('mp.status', ['approved', 'paid'])
+                .select(
+                    'mp.total_haberes_imponibles',
+                    'mp.monto_horas_extra',
+                    'mp.liquido_a_pagar',
+                    'mp.total_descuentos',
+                    'c.tipo_contrato',
+                );
+
+            let totalLiquido      = 0;
+            let totalCesantiaEmp  = 0;
+            let totalMutual       = 0;
+            let count             = rows.length;
+
+            for (const r of rows) {
+                const imponible = fmt(r.total_haberes_imponibles) + fmt(r.monto_horas_extra);
+                const tasaCesantia = r.tipo_contrato === 'plazo_fijo' ? 0.03 : 0.024;
+                totalLiquido     += fmt(r.liquido_a_pagar);
+                totalCesantiaEmp += Math.round(imponible * tasaCesantia);
+                totalMutual      += Math.round(imponible * (tasaMutual / 100));
+            }
+
+            const totalCostoEmpleador = totalLiquido + totalCesantiaEmp + totalMutual;
+
+            resultado.push({
+                month: m,
+                label: MONTHS[m - 1],
+                count,
+                totalLiquido,
+                totalCesantiaEmp,
+                totalMutual,
+                totalCostoEmpleador,
+            });
+        }
+
+        return res.json({ success: true, data: { year, meses: resultado, tasaMutual } });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+module.exports = { generateMonthlyExcel, anualSummary, empleadosAnual, empleadosAnualExcel, anualExcel, costoEmpleador };

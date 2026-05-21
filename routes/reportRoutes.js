@@ -14,4 +14,6 @@ module.exports = (app) => {
     app.get('/api/reports/empleados',        auth, ReportController.empleadosAnual);
     // GET /api/reports/empleados/excel?year=2026
     app.get('/api/reports/empleados/excel',  auth, ReportController.empleadosAnualExcel);
+    // GET /api/reports/costo-empleador?year=2026
+    app.get('/api/reports/costo-empleador',  auth, ReportController.costoEmpleador);
 };

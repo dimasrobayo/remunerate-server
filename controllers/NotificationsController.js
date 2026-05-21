@@ -59,9 +59,58 @@ const getNotifications = async (req, res) => {
             });
         }
 
-        // Ordenar: contratos primero (por días restantes), luego préstamos
+        // 3. Vacaciones pendientes de aprobar
+        const vacaciones = await req.db('user_vacaciones_solicitudes as s')
+            .join('user_personal_info as u', 'u.id', 's.user_personal_info_id')
+            .where('s.status', 'pendiente')
+            .whereNull('s.deleted_at')
+            .whereNull('u.deleted_at')
+            .orderBy('s.created_at', 'asc')
+            .select('s.id', 's.fecha_inicio', 's.fecha_fin', 's.dias_habiles', 'u.name', 'u.lastname');
+
+        for (const v of vacaciones) {
+            const diasEspera = Math.ceil((hoy - new Date(v.fecha_inicio)) / (1000 * 60 * 60 * 24));
+            alertas.push({
+                tipo:        'vacaciones',
+                ref_id:      v.id,
+                icono:       'sun outline',
+                color:       diasEspera > 5 ? 'red' : 'yellow',
+                titulo:      `Vacaciones pendientes de aprobación`,
+                descripcion: `${v.name} ${v.lastname} — ${v.dias_habiles} día${v.dias_habiles !== 1 ? 's' : ''} (${v.fecha_inicio?.slice(0,10)} → ${v.fecha_fin?.slice(0,10)})`,
+                fecha:       v.fecha_inicio,
+            });
+        }
+
+        // 4. Liquidaciones en borrador del mes anterior (sin cerrar)
+        const mesAnterior  = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+        const yearAnterior = mesAnterior.getFullYear();
+        const monthAnterior = mesAnterior.getMonth() + 1;
+
+        const liquidacionesDraft = await req.db('monthly_payrolls')
+            .where({ year: yearAnterior, month: monthAnterior, status: 'draft' })
+            .count('id as total')
+            .first();
+
+        const totalDraft = parseInt(liquidacionesDraft?.total) || 0;
+        if (totalDraft > 0) {
+            const MONTHS = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+            alertas.push({
+                tipo:        'liquidacion',
+                ref_id:      null,
+                icono:       'money bill alternate outline',
+                color:       'red',
+                titulo:      `${totalDraft} liquidación${totalDraft !== 1 ? 'es' : ''} sin cerrar`,
+                descripcion: `${MONTHS[monthAnterior]} ${yearAnterior} — quedan en borrador`,
+                fecha:       null,
+            });
+        }
+
+        // Ordenar: por prioridad (liquidaciones > contratos urgentes > vacaciones > préstamos)
+        const ORDEN = { liquidacion: 0, contrato: 1, vacaciones: 2, prestamo: 3 };
         alertas.sort((a, b) => {
-            if (a.tipo !== b.tipo) return a.tipo === 'contrato' ? -1 : 1;
+            const oa = ORDEN[a.tipo] ?? 99;
+            const ob = ORDEN[b.tipo] ?? 99;
+            if (oa !== ob) return oa - ob;
             if (a.fecha && b.fecha) return new Date(a.fecha) - new Date(b.fecha);
             return 0;
         });
