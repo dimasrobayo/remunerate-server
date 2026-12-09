@@ -1,7 +1,7 @@
 const PayrollTemplate   = require('../models/PayrollTemplate');
 const UserPersonalInfo  = require('../models/UserPersonalInfo');
 const ContractsEmployee = require('../models/ContractsEmployee');
-const GeneralValues     = require('../models/GeneralValues');
+const { getCurrentProceso, getGeneralValues } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
 const { calculatePayroll } = require('../utils/calculateEngine');
 
@@ -13,6 +13,10 @@ const liquidation = async (request, response) => {
             return response.status(400).json({ success: false, message: 'userId es requerido.' });
         }
 
+        // Período: el enviado o el mes de proceso vigente
+        let { year, month } = request.body;
+        if (!year || !month) ({ year, month } = await getCurrentProceso(request.db));
+
         // Cargar todos los datos necesarios en paralelo
         const [employee, contract, generalValues] = await Promise.all([
             UserPersonalInfo.query()
@@ -23,7 +27,7 @@ const liquidation = async (request, response) => {
                 .whereNull('deleted_at')
                 .orderBy('created_at', 'desc')
                 .first(),
-            GeneralValues.query().whereNull('deleted_at').orderBy('id', 'desc').first(),
+            getGeneralValues(request.db, parseInt(year), parseInt(month)),
         ]);
 
         if (!employee) {

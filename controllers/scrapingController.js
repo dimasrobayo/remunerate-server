@@ -1,6 +1,10 @@
 const axios = require('axios');
 const cheerio = require('cheerio');
-const GeneralValues = require('../models/GeneralValues');
+const {
+  MESES, nombrePeriodo, isValidPeriodo, getCurrentProceso, getGeneralValues, saveGeneralValues,
+} = require('../utils/procesoService');
+
+const PREVIRED_URL = 'https://www.previred.com/indicadores-previsionales/';
 
 const formatCurrencyToNumber = (currency) => {
   // Eliminar el símbolo de moneda ($) y puntos de miles, luego reemplazar la coma decimal por un punto
@@ -10,66 +14,116 @@ const formatCurrencyToNumber = (currency) => {
 
 // Campos que se intentan obtener desde Previred y sus labels para el reporte
 const SCRAPE_FIELDS = {
-  value_uf:                     'Valor UF',
-  value_utm:                    'Valor UTM',
-  renta_minima:                 'Ingreso Mínimo',
-  tope_imponible_afp:           'Tope Imponible AFP (UF)',
+  value_uf:                       'Valor UF',
+  value_uf_anterior:              'Valor UF mes anterior',
+  value_utm:                      'Valor UTM',
+  renta_minima:                   'Ingreso Mínimo',
+  tope_imponible_afp:             'Tope Imponible AFP (UF)',
   tope_imponible_seguro_cesantia: 'Tope Imponible Cesantía (UF)',
   tope_imponible_sistema_antiguo: 'Tope Imponible Sistema Antiguo (UF)',
+  seguro_invalidez_sobrevivencia: 'Seguro de Invalidez y Sobrevivencia (%)',
 };
 
+/**
+ * Período desde la query/body o, si no viene, el mes de proceso vigente.
+ * Retorna null si el período enviado es inválido.
+ */
+const resolvePeriodo = async (db, source = {}) => {
+  if (source.year || source.month) {
+    const year = parseInt(source.year);
+    const month = parseInt(source.month);
+    return isValidPeriodo(year, month) ? { year, month } : null;
+  }
+  const proceso = await getCurrentProceso(db);
+  return { year: proceso.year, month: proceso.month };
+};
+
+/**
+ * Extrae los indicadores y el período de remuneraciones desde el HTML de Previred.
+ * Previred publica los indicadores del período de remuneraciones (mes anterior al de pago):
+ * "Para cotizaciones a pagar en diciembre 2026 (remuneraciones noviembre 2026)."
+ * Por eso no se filtra por mes actual: se toma la primera fila de cada tabla (la más reciente).
+ *
+ * @returns {{ indicators: Object, periodo: {year, month}|null }}
+ */
+const parsePrevired = (html) => {
+  const $ = cheerio.load(html);
+  const indicators = {};
+
+  const setIfValid = (field, value) => {
+    if (indicators[field] === undefined && !isNaN(value) && value > 0) indicators[field] = value;
+  };
+
+  // Extrae el tope en UF desde la etiqueta, ej: "Para afiliados a una AFP (90 UF):" → 90
+  const topeUF = (label) => {
+    const match = label.match(/\(([\d.,]+)\s*UF\)/i);
+    return match ? parseFloat(match[1].replace(/\./g, '').replace(',', '.')) : NaN;
+  };
+
+  // Período de remuneraciones
+  let periodo = null;
+  const pageText = $('body').text().replace(/\s+/g, ' ');
+  const periodoMatch = pageText.match(/remuneraciones\s+([a-záéíóúñ]+)\s+(\d{4})/i);
+  if (periodoMatch) {
+    const month = MESES.findIndex(m => m && m.toLowerCase() === periodoMatch[1].toLowerCase());
+    const year = parseInt(periodoMatch[2]);
+    if (isValidPeriodo(year, month)) periodo = { year, month };
+  }
+
+  $('table').each((_, table) => {
+    const header = $(table).find('tr').first().text().replace(/\s+/g, ' ').trim().toUpperCase();
+    let ufRow = 0;
+
+    $(table).find('tr').each((index, element) => {
+      const indicatorName  = $(element).find('td:nth-child(1)').text().replace(/\s+/g, ' ').trim();
+      const indicatorValue = $(element).find('td:nth-child(2)').text().trim();
+      if (!indicatorName || !indicatorValue) return;
+
+      // Tabla "VALOR UF": "Al 30 de Noviembre del 2026:" (vigente) y "Al 31 de Octubre del 2026:" (mes anterior)
+      if (header.includes('VALOR UF') && /^Al \d+ de /i.test(indicatorName)) {
+        ufRow += 1;
+        if (ufRow === 1) setIfValid('value_uf', formatCurrencyToNumber(indicatorValue));
+        if (ufRow === 2) setIfValid('value_uf_anterior', formatCurrencyToNumber(indicatorValue));
+      }
+      // Tabla "VALOR UTM UTA": filas "Noviembre 2026"
+      if (header.includes('UTM') && /^[A-Za-zñÑáéíóú]+ \d{4}$/.test(indicatorName)) {
+        setIfValid('value_utm', formatCurrencyToNumber(indicatorValue));
+      }
+      if (indicatorName.includes('Trab. Dependientes e Independientes')) {
+        setIfValid('renta_minima', formatCurrencyToNumber(indicatorValue));
+      }
+      if (indicatorName.includes('Para afiliados a una AFP')) {
+        setIfValid('tope_imponible_afp', topeUF(indicatorName));
+      }
+      if (indicatorName.includes('Para Seguro de Cesant')) {
+        setIfValid('tope_imponible_seguro_cesantia', topeUF(indicatorName));
+      }
+      if (indicatorName.includes('Para afiliados al IPS')) {
+        setIfValid('tope_imponible_sistema_antiguo', topeUF(indicatorName));
+      }
+      // "Seguro de Invalidez y Sobrevivencia (SIS) (*)" → "1,79%"
+      if (indicatorName.includes('Seguro de Invalidez y Sobrevivencia')) {
+        setIfValid('seguro_invalidez_sobrevivencia', formatCurrencyToNumber(indicatorValue));
+      }
+    });
+  });
+
+  return { indicators, periodo };
+};
+
+/**
+ * POST /api/indicadoresprevired/scrape
+ * Lee Previred y guarda los indicadores en el período que indica la página
+ * (o en el mes de proceso vigente si la página no lo indica).
+ */
 const getValoresPrevired = async (req, res) => {
   try {
-    const { data } = await axios.get('https://www.previred.com/indicadores-previsionales/', {
+    const { data } = await axios.get(PREVIRED_URL, {
       timeout: 10000,
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
-    const $ = cheerio.load(data);
 
-    const indicators = {};
-
-    // Previred publica los indicadores del período de remuneraciones (mes anterior),
-    // por eso no se filtra por mes actual: se toma la primera fila de cada tabla (la más reciente).
-    const setIfValid = (field, value) => {
-      if (indicators[field] === undefined && !isNaN(value) && value > 0) indicators[field] = value;
-    };
-
-    // Extrae el tope en UF desde la etiqueta, ej: "Para afiliados a una AFP (90 UF):" → 90
-    const topeUF = (label) => {
-      const match = label.match(/\(([\d.,]+)\s*UF\)/i);
-      return match ? parseFloat(match[1].replace(/\./g, '').replace(',', '.')) : NaN;
-    };
-
-    $('table').each((_, table) => {
-      const header = $(table).find('tr').first().text().replace(/\s+/g, ' ').trim().toUpperCase();
-
-      $(table).find('tr').each((index, element) => {
-        const indicatorName  = $(element).find('td:nth-child(1)').text().replace(/\s+/g, ' ').trim();
-        const indicatorValue = $(element).find('td:nth-child(2)').text().trim();
-        if (!indicatorName || !indicatorValue) return;
-
-        // Tabla "VALOR UF": filas "Al 30 de Noviembre del 2026:" → la primera es la más reciente
-        if (header.includes('VALOR UF') && /^Al \d+ de /i.test(indicatorName)) {
-          setIfValid('value_uf', formatCurrencyToNumber(indicatorValue));
-        }
-        // Tabla "VALOR UTM UTA": filas "Noviembre 2026"
-        if (header.includes('UTM') && /^[A-Za-zñÑáéíóú]+ \d{4}$/.test(indicatorName)) {
-          setIfValid('value_utm', formatCurrencyToNumber(indicatorValue));
-        }
-        if (indicatorName.includes('Trab. Dependientes e Independientes')) {
-          setIfValid('renta_minima', formatCurrencyToNumber(indicatorValue));
-        }
-        if (indicatorName.includes('Para afiliados a una AFP')) {
-          setIfValid('tope_imponible_afp', topeUF(indicatorName));
-        }
-        if (indicatorName.includes('Para Seguro de Cesant')) {
-          setIfValid('tope_imponible_seguro_cesantia', topeUF(indicatorName));
-        }
-        if (indicatorName.includes('Para afiliados al IPS')) {
-          setIfValid('tope_imponible_sistema_antiguo', topeUF(indicatorName));
-        }
-      });
-    });
+    const { indicators, periodo: periodoPrevired } = parsePrevired(data);
 
     // Identificar campos obtenidos y faltantes
     const obtained = Object.keys(SCRAPE_FIELDS).filter(f => indicators[f] !== undefined);
@@ -85,33 +139,32 @@ const getValoresPrevired = async (req, res) => {
       });
     }
 
-    // Guardar solo los campos que se obtuvieron (no sobreescribir con undefined)
-    const GV = GeneralValues.bindKnex(req.db);
-    const valuesData = await GV.query();
+    const proceso = await getCurrentProceso(req.db);
+    const periodo = periodoPrevired || { year: proceso.year, month: proceso.month };
+    const esMesProceso = periodo.year === proceso.year && periodo.month === proceso.month;
+
+    // Guardar solo los campos obtenidos (los demás se conservan o se copian del período más cercano)
     const updatePayload = {};
     obtained.forEach(f => { updatePayload[f] = indicators[f]; });
-    updatePayload.deleted_at = null; // previene ON UPDATE current_timestamp() en deleted_at
-
-    let record;
-    if (valuesData.length === 0) {
-      record = await GV.query().insert({
-        ...updatePayload,
-        seguro_invalidez_sobrevivencia: 0,
-        escala_1a: 686767.00,
-      });
-    } else {
-      record = await GV.query().patchAndFetchById(valuesData[0].id, updatePayload);
-    }
+    const record = await saveGeneralValues(req.db, periodo.year, periodo.month, updatePayload, 'previred');
 
     const hasMissing = missing.length > 0;
     const missingLabels = missing.map(f => SCRAPE_FIELDS[f]);
+    const destino = nombrePeriodo(periodo.year, periodo.month);
+
+    let message = hasMissing
+      ? `Valores de ${destino} actualizados parcialmente. No se encontraron: ${missingLabels.join(', ')}. Verifique e ingrese manualmente.`
+      : `Indicadores de ${destino} obtenidos y actualizados exitosamente.`;
+    if (!esMesProceso) {
+      message += ` Atención: Previred publica ${destino}, distinto del mes de proceso (${nombrePeriodo(proceso.year, proceso.month)}).`;
+    }
 
     return res.status(200).json({
       success: true,
       partial: hasMissing,
-      message: hasMissing
-        ? `Valores actualizados parcialmente. No se encontraron: ${missingLabels.join(', ')}. Verifique e ingrese manualmente.`
-        : 'Todos los valores obtenidos y actualizados exitosamente.',
+      message,
+      periodo,
+      esMesProceso,
       obtained: obtained.map(f => SCRAPE_FIELDS[f]),
       missing: missingLabels,
       data: record,
@@ -135,48 +188,55 @@ const getValoresPrevired = async (req, res) => {
   }
 };
 
+/**
+ * PUT /api/indicadoresprevired
+ * Guarda los indicadores de un período (body.year/body.month o el mes de proceso vigente).
+ */
 const updateValoresPrevired = async (req, res) => {
   try {
-    const {
-      value_uf, value_utm, renta_minima, tope_imponible_afp,
-      tope_imponible_seguro_cesantia, seguro_invalidez_sobrevivencia,
-      tope_imponible_sistema_antiguo, escala_1a
-    } = req.body;
-
-    const GV = GeneralValues.bindKnex(req.db);
-    const valuesData = await GV.query();
-
-    if (valuesData.length === 0) {
-      const record = await GV.query().insert({
-        value_uf, value_utm, renta_minima, tope_imponible_afp,
-        tope_imponible_seguro_cesantia, seguro_invalidez_sobrevivencia,
-        tope_imponible_sistema_antiguo, escala_1a, deleted_at: null
-      });
-      return res.status(200).json({ success: true, message: 'Valores creados exitosamente.', data: record });
+    const periodo = await resolvePeriodo(req.db, req.body);
+    if (!periodo) {
+      return res.status(400).json({ success: false, message: 'Período inválido.' });
     }
 
-    const record = await GV.query().patchAndFetchById(valuesData[0].id, {
-      value_uf, value_utm, renta_minima, tope_imponible_afp,
-      tope_imponible_seguro_cesantia, seguro_invalidez_sobrevivencia,
-      tope_imponible_sistema_antiguo, escala_1a,
-      deleted_at: null
-    });
+    const { value_uf, value_utm } = req.body;
+    if (!parseFloat(value_uf) || !parseFloat(value_utm)) {
+      return res.status(400).json({ success: false, message: 'UF y UTM son requeridos.' });
+    }
 
-    return res.status(200).json({ success: true, message: 'Valores actualizados exitosamente.', data: record });
+    const record = await saveGeneralValues(req.db, periodo.year, periodo.month, req.body, 'manual');
+
+    return res.status(200).json({
+      success: true,
+      message: `Indicadores de ${nombrePeriodo(periodo.year, periodo.month)} guardados exitosamente.`,
+      data: record,
+    });
   } catch (error) {
     console.error('Error al actualizar los valores:', error);
     return res.status(500).json({ success: false, message: 'Error al actualizar los valores' });
   }
 };
 
+/**
+ * GET /api/indicadoresprevired?year=&month=
+ * Indicadores de un período (por defecto, el mes de proceso vigente).
+ */
 const getValoresFromDB = async (req, res) => {
   try {
-    const GV = GeneralValues.bindKnex(req.db);
-    const valuesData = await GV.query().orderBy('id', 'desc').first();
-    if (!valuesData) {
-      return res.status(404).json({ success: false, message: 'No hay valores registrados.' });
+    const periodo = await resolvePeriodo(req.db, req.query);
+    if (!periodo) {
+      return res.status(400).json({ success: false, message: 'Período inválido.' });
     }
-    return res.status(200).json({ success: true, message: 'Valores obtenidos.', data: valuesData });
+
+    const valuesData = await getGeneralValues(req.db, periodo.year, periodo.month);
+    if (!valuesData) {
+      return res.status(404).json({
+        success: false,
+        message: `No hay indicadores registrados para ${nombrePeriodo(periodo.year, periodo.month)}.`,
+        periodo,
+      });
+    }
+    return res.status(200).json({ success: true, message: 'Valores obtenidos.', periodo, data: valuesData });
   } catch (error) {
     return res.status(500).json({ success: false, message: 'Error al obtener los valores.', error: error.message });
   }
@@ -186,4 +246,5 @@ module.exports = {
   getValoresPrevired,
   getValoresFromDB,
   updateValoresPrevired,
+  parsePrevired,
 };

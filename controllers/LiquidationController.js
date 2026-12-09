@@ -1,7 +1,7 @@
 const MonthlyPayroll    = require('../models/MonthlyPayroll');
 const UserPersonalInfo  = require('../models/UserPersonalInfo');
 const ContractsEmployee = require('../models/ContractsEmployee');
-const GeneralValues     = require('../models/GeneralValues');
+const { getGeneralValues, nombrePeriodo } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
 const { calculatePayroll } = require('../utils/calculateEngine');
 
@@ -28,7 +28,7 @@ const calculate = async (req, res) => {
                 .whereNull('deleted_at')
                 .orderBy('created_at', 'desc')
                 .first(),
-            GeneralValues.query().whereNull('deleted_at').orderBy('id', 'desc').first(),
+            getGeneralValues(req.db, parseInt(year), parseInt(month)),
         ]);
 
         if (!employee) {
@@ -59,7 +59,7 @@ const calculate = async (req, res) => {
         if (!generalValues) {
             return res.status(422).json({
                 success: false,
-                message: 'No hay variables generales (UF, UTM, topes) configuradas. Debe ingresar los valores en Variables Generales antes de calcular.'
+                message: `No hay indicadores (UF, UTM, topes) cargados para ${nombrePeriodo(parseInt(year), parseInt(month))}. Debe ingresarlos en Mes de proceso antes de calcular.`
             });
         }
 
@@ -244,6 +244,15 @@ const calculate = async (req, res) => {
         return res.status(500).json({ success: false, message: 'Error al calcular la liquidación.', error: error.message });
     }
 };
+
+/**
+ * Ejecuta `calculate` sin pasar por HTTP y devuelve { status, payload }.
+ * Usado para recalcular en lote (ej: actualizar datos del proceso).
+ */
+const calcularLiquidacion = (req, { userId, year, month }) => new Promise((resolve) => {
+    const res = { status: (status) => ({ json: (payload) => resolve({ status, payload }) }) };
+    calculate({ db: req.db, user: req.user, body: { userId, year, month } }, res);
+});
 
 /**
  * Lista todas las liquidaciones de un período (year/month), con datos del empleado.
@@ -515,4 +524,4 @@ const certificado = async (req, res) => {
     }
 };
 
-module.exports = { calculate, index, show, approve, markPaid, destroy, history, certificado };
+module.exports = { calculate, calcularLiquidacion, index, show, approve, markPaid, destroy, history, certificado };

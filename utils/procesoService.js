@@ -1,0 +1,193 @@
+/**
+ * Mes de proceso e indicadores (variables generales) por período.
+ *
+ * - sys_procesos:       meses de remuneraciones; uno solo con is_current = 1 por tenant.
+ * - sys_general_values: un registro de indicadores por (year, month).
+ *
+ * Todas las funciones reciben la conexión knex del tenant (req.db).
+ */
+
+const MESES = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio',
+    'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+
+// Campos de indicadores editables (DECIMAL en BD → MariaDB los devuelve como string)
+const VALUE_FIELDS = [
+    'value_uf', 'value_uf_anterior', 'value_utm', 'renta_minima',
+    'tope_imponible_afp', 'tope_imponible_seguro_cesantia', 'tope_imponible_sistema_antiguo',
+    'seguro_invalidez_sobrevivencia', 'escala_1a',
+];
+
+const nombrePeriodo = (year, month) => `${MESES[month]} ${year}`;
+
+/** Suma `delta` meses a un período. shiftMonth(2026, 12, 1) → { year: 2027, month: 1 } */
+const shiftMonth = (year, month, delta) => {
+    const index = year * 12 + (month - 1) + delta;
+    return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+};
+
+const isValidPeriodo = (year, month) =>
+    Number.isInteger(year) && year >= 2000 && year <= 2100 &&
+    Number.isInteger(month) && month >= 1 && month <= 12;
+
+/** Convierte los DECIMAL a número. value_uf_anterior puede quedar null. */
+const normalizeValues = (row) => {
+    if (!row) return null;
+    const out = { ...row };
+    for (const f of VALUE_FIELDS) {
+        if (f === 'value_uf_anterior') {
+            out[f] = row[f] === null || row[f] === undefined ? null : parseFloat(row[f]) || 0;
+        } else {
+            out[f] = parseFloat(row[f]) || 0;
+        }
+    }
+    return out;
+};
+
+/**
+ * Toma solo los campos de indicadores presentes y numéricos en `data`.
+ * Solo value_uf_anterior acepta null (el resto son NOT NULL en BD y se ignoran si vienen vacíos).
+ */
+const pickValues = (data) => {
+    const out = {};
+    for (const f of VALUE_FIELDS) {
+        const v = data[f];
+        if (v === null && f === 'value_uf_anterior') { out[f] = null; continue; }
+        if (v === undefined || v === null || v === '') continue;
+        const n = parseFloat(v);
+        if (!isNaN(n)) out[f] = n;
+    }
+    return out;
+};
+
+/** Mes de proceso vigente. Si no existe (tenant nuevo), crea el mes anterior al calendario. */
+const getCurrentProceso = async (db) => {
+    const current = await db('sys_procesos').where({ is_current: 1 }).first();
+    if (current) return current;
+
+    const now = new Date();
+    const { year, month } = shiftMonth(now.getFullYear(), now.getMonth() + 1, -1);
+    await db('sys_procesos')
+        .insert({ year, month, is_current: 1 })
+        .onConflict(['year', 'month'])
+        .merge({ is_current: 1 });
+    return db('sys_procesos').where({ is_current: 1 }).first();
+};
+
+/** Indicadores de un período, o null si no hay. */
+const getGeneralValues = async (db, year, month) => {
+    const row = await db('sys_general_values')
+        .where({ year, month })
+        .whereNull('deleted_at')
+        .first();
+    return normalizeValues(row);
+};
+
+/** Indicadores del período más cercano anterior a (year, month); si no hay, el más reciente. */
+const findNearestValues = async (db, year, month) => {
+    const previous = await db('sys_general_values')
+        .whereNull('deleted_at')
+        .whereNotNull('year')
+        .where(q => q.where('year', '<', year).orWhere(q2 => q2.where('year', year).where('month', '<', month)))
+        .orderBy([{ column: 'year', order: 'desc' }, { column: 'month', order: 'desc' }])
+        .first();
+    if (previous) return normalizeValues(previous);
+
+    const latest = await db('sys_general_values')
+        .whereNull('deleted_at')
+        .orderBy([{ column: 'year', order: 'desc' }, { column: 'month', order: 'desc' }, { column: 'id', order: 'desc' }])
+        .first();
+    return normalizeValues(latest);
+};
+
+/**
+ * Crea o actualiza los indicadores de un período.
+ * En una creación, los campos no enviados se completan con el período más cercano (o 0).
+ */
+const saveGeneralValues = async (db, year, month, data, origen = 'manual') => {
+    const values = pickValues(data);
+    const existing = await db('sys_general_values').where({ year, month }).first();
+
+    if (existing) {
+        await db('sys_general_values')
+            .where({ id: existing.id })
+            .update({ ...values, origen, deleted_at: null });
+    } else {
+        const base = (await findNearestValues(db, year, month)) || {};
+        const row = { year, month, origen, deleted_at: null };
+        for (const f of VALUE_FIELDS) {
+            row[f] = values[f] !== undefined ? values[f] : (base[f] ?? (f === 'value_uf_anterior' ? null : 0));
+        }
+        await db('sys_general_values').insert(row);
+    }
+    return getGeneralValues(db, year, month);
+};
+
+/**
+ * Cambia el mes de proceso vigente. Crea el proceso si no existe y, si el período
+ * no tiene indicadores, copia los del período más cercano con origen = 'copia'.
+ */
+const goToPeriodo = async (db, year, month) => {
+    let copied = false;
+
+    await db.transaction(async (trx) => {
+        await trx('sys_procesos').where({ is_current: 1 }).update({ is_current: 0 });
+        await trx('sys_procesos')
+            .insert({ year, month, is_current: 1 })
+            .onConflict(['year', 'month'])
+            .merge({ is_current: 1 });
+
+        const values = await getGeneralValues(trx, year, month);
+        if (!values) {
+            const source = await findNearestValues(trx, year, month);
+            if (source) {
+                const row = { year, month, origen: 'copia', deleted_at: null };
+                for (const f of VALUE_FIELDS) row[f] = source[f];
+                await trx('sys_general_values').insert(row);
+                copied = true;
+            }
+        }
+    });
+
+    const proceso = await db('sys_procesos').where({ is_current: 1 }).first();
+    const generalValues = await getGeneralValues(db, year, month);
+    return { proceso, generalValues, copied };
+};
+
+/** Lista de procesos con conteo de liquidaciones por estado y origen de sus indicadores. */
+const listProcesos = async (db) => {
+    const [procesos, values, payrolls] = await Promise.all([
+        db('sys_procesos').orderBy([{ column: 'year', order: 'desc' }, { column: 'month', order: 'desc' }]),
+        db('sys_general_values').whereNull('deleted_at').whereNotNull('year').select('year', 'month', 'origen'),
+        db('monthly_payrolls').select('year', 'month', 'status').count('id as total').groupBy('year', 'month', 'status'),
+    ]);
+
+    return procesos.map((p) => {
+        const gv = values.find(v => v.year === p.year && v.month === p.month);
+        const liq = { draft: 0, approved: 0, paid: 0 };
+        payrolls
+            .filter(r => r.year === p.year && r.month === p.month && liq[r.status] !== undefined)
+            .forEach(r => { liq[r.status] = parseInt(r.total) || 0; });
+        return {
+            ...p,
+            nombre: nombrePeriodo(p.year, p.month),
+            indicadores: gv ? gv.origen : null,
+            liquidaciones: liq,
+        };
+    });
+};
+
+module.exports = {
+    MESES,
+    VALUE_FIELDS,
+    nombrePeriodo,
+    shiftMonth,
+    isValidPeriodo,
+    normalizeValues,
+    pickValues,
+    getCurrentProceso,
+    getGeneralValues,
+    findNearestValues,
+    saveGeneralValues,
+    goToPeriodo,
+    listProcesos,
+};

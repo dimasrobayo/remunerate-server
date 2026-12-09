@@ -26,6 +26,7 @@ const horasExtraRoutes  = require('./horasExtraRoutes');
 const asistenciaRoutes      = require('./asistenciaRoutes');
 const notificationsRoutes   = require('./notificationsRoutes');
 const mobileRoutes          = require('./mobileRoutes');
+const procesosRoutes        = require('./procesosRoutes');
 
 module.exports = (app, upload) => {
     userRoutes(app, upload);
@@ -56,4 +57,5 @@ module.exports = (app, upload) => {
     asistenciaRoutes(app);
     notificationsRoutes(app);
     mobileRoutes(app);
+    procesosRoutes(app);
 };

@@ -4,7 +4,7 @@ const UserPersonalInfo  = require('../models/UserPersonalInfo');
 const PayrollTemplateType = require('../models/PayrollTemplateType');
 const Concept           = require('../models/Concepts');
 const ContractsEmployee = require('../models/ContractsEmployee');
-const GeneralValues     = require('../models/GeneralValues');
+const { getCurrentProceso, getGeneralValues } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
 const { calculatePayroll } = require('../utils/calculateEngine');
 
@@ -57,7 +57,8 @@ class PayrollTemplateController {
       }
 
       // Cargar GeneralValues, AFP e ISAPRE para calcular montos
-      const generalValues = await GeneralValues.query().whereNull('deleted_at').orderBy('id', 'desc').first();
+      const proceso = await getCurrentProceso(req.db);
+      const generalValues = await getGeneralValues(req.db, proceso.year, proceso.month);
 
       const [afpInstitution, saludInstitution] = await Promise.all([
         payrollTemplate.healthPension?.afp_box

@@ -1,4 +1,4 @@
-const GeneralValues = require('../models/GeneralValues');
+const { getCurrentProceso, getGeneralValues } = require('../utils/procesoService');
 
 const MONTHS = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
@@ -7,9 +7,10 @@ const MONTHS = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Ago
  */
 const summary = async (req, res) => {
     try {
-        const now   = new Date();
-        const year  = parseInt(req.query.year  || now.getFullYear());
-        const month = parseInt(req.query.month || (now.getMonth() + 1));
+        // Período: el solicitado o el mes de proceso vigente
+        const proceso = await getCurrentProceso(req.db);
+        const year  = parseInt(req.query.year  || proceso.year);
+        const month = parseInt(req.query.month || proceso.month);
 
         const [
             liquidaciones,
@@ -20,7 +21,7 @@ const summary = async (req, res) => {
         ] = await Promise.all([
             req.db('monthly_payrolls').where({ year, month }),
             req.db('user_personal_info').whereNull('deleted_at').count('id as total').first(),
-            GeneralValues.query().whereNull('deleted_at').orderBy('id', 'desc').first(),
+            getGeneralValues(req.db, year, month),
             req.db('user_prestamos').where({ status: 'activo' }).whereNull('deleted_at').count('id as total').first(),
             req.db('user_vacaciones_solicitudes').where({ status: 'pendiente' }).whereNull('deleted_at').count('id as total').first(),
         ]);
