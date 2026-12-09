@@ -28,42 +28,47 @@ const getValoresPrevired = async (req, res) => {
 
     const indicators = {};
 
-    const mesesES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
-    const now = new Date();
-    const mesActual = mesesES[now.getMonth()];
-    const anioActual = now.getFullYear();
+    // Previred publica los indicadores del período de remuneraciones (mes anterior),
+    // por eso no se filtra por mes actual: se toma la primera fila de cada tabla (la más reciente).
+    const setIfValid = (field, value) => {
+      if (indicators[field] === undefined && !isNaN(value) && value > 0) indicators[field] = value;
+    };
 
-    $('table tr').each((index, element) => {
-      const indicatorName  = $(element).find('td:nth-child(1)').text().trim();
-      const indicatorValue = $(element).find('td:nth-child(2)').text().trim();
+    // Extrae el tope en UF desde la etiqueta, ej: "Para afiliados a una AFP (90 UF):" → 90
+    const topeUF = (label) => {
+      const match = label.match(/\(([\d.,]+)\s*UF\)/i);
+      return match ? parseFloat(match[1].replace(/\./g, '').replace(',', '.')) : NaN;
+    };
 
-      if (indicatorName.match(new RegExp(`de ${mesActual}.*${anioActual}`, 'i'))) {
-        const parsed = formatCurrencyToNumber(indicatorValue);
-        if (!isNaN(parsed) && parsed > 0) indicators['value_uf'] = parsed;
-      }
-      if (indicatorName.includes(`${mesActual} ${anioActual}`)) {
-        const parsed = formatCurrencyToNumber(indicatorValue);
-        if (!isNaN(parsed) && parsed > 0) indicators['value_utm'] = parsed;
-      }
-      if (indicatorName.includes('Trab. Dependientes e Independientes')) {
-        const parsed = formatCurrencyToNumber(indicatorValue);
-        if (!isNaN(parsed) && parsed > 0) indicators['renta_minima'] = parsed;
-      }
-      if (indicators['value_uf'] && indicatorName.includes('Para afiliados a una AFP')) {
-        const parsed = formatCurrencyToNumber(indicatorValue);
-        if (!isNaN(parsed) && parsed > 0)
-          indicators['tope_imponible_afp'] = parseFloat((parsed / indicators['value_uf']).toFixed(1));
-      }
-      if (indicators['value_uf'] && indicatorName.includes('Para Seguro de Cesant')) {
-        const parsed = formatCurrencyToNumber(indicatorValue);
-        if (!isNaN(parsed) && parsed > 0)
-          indicators['tope_imponible_seguro_cesantia'] = parseFloat((parsed / indicators['value_uf']).toFixed(1));
-      }
-      if (indicators['value_uf'] && indicatorName.includes('Para afiliados al IPS')) {
-        const parsed = formatCurrencyToNumber(indicatorValue);
-        if (!isNaN(parsed) && parsed > 0)
-          indicators['tope_imponible_sistema_antiguo'] = parseFloat((parsed / indicators['value_uf']).toFixed(1));
-      }
+    $('table').each((_, table) => {
+      const header = $(table).find('tr').first().text().replace(/\s+/g, ' ').trim().toUpperCase();
+
+      $(table).find('tr').each((index, element) => {
+        const indicatorName  = $(element).find('td:nth-child(1)').text().replace(/\s+/g, ' ').trim();
+        const indicatorValue = $(element).find('td:nth-child(2)').text().trim();
+        if (!indicatorName || !indicatorValue) return;
+
+        // Tabla "VALOR UF": filas "Al 30 de Noviembre del 2026:" → la primera es la más reciente
+        if (header.includes('VALOR UF') && /^Al \d+ de /i.test(indicatorName)) {
+          setIfValid('value_uf', formatCurrencyToNumber(indicatorValue));
+        }
+        // Tabla "VALOR UTM UTA": filas "Noviembre 2026"
+        if (header.includes('UTM') && /^[A-Za-zñÑáéíóú]+ \d{4}$/.test(indicatorName)) {
+          setIfValid('value_utm', formatCurrencyToNumber(indicatorValue));
+        }
+        if (indicatorName.includes('Trab. Dependientes e Independientes')) {
+          setIfValid('renta_minima', formatCurrencyToNumber(indicatorValue));
+        }
+        if (indicatorName.includes('Para afiliados a una AFP')) {
+          setIfValid('tope_imponible_afp', topeUF(indicatorName));
+        }
+        if (indicatorName.includes('Para Seguro de Cesant')) {
+          setIfValid('tope_imponible_seguro_cesantia', topeUF(indicatorName));
+        }
+        if (indicatorName.includes('Para afiliados al IPS')) {
+          setIfValid('tope_imponible_sistema_antiguo', topeUF(indicatorName));
+        }
+      });
     });
 
     // Identificar campos obtenidos y faltantes
@@ -81,20 +86,21 @@ const getValoresPrevired = async (req, res) => {
     }
 
     // Guardar solo los campos que se obtuvieron (no sobreescribir con undefined)
-    const valuesData = await GeneralValues.query();
+    const GV = GeneralValues.bindKnex(req.db);
+    const valuesData = await GV.query();
     const updatePayload = {};
     obtained.forEach(f => { updatePayload[f] = indicators[f]; });
     updatePayload.deleted_at = null; // previene ON UPDATE current_timestamp() en deleted_at
 
     let record;
     if (valuesData.length === 0) {
-      record = await GeneralValues.query().insert({
+      record = await GV.query().insert({
         ...updatePayload,
         seguro_invalidez_sobrevivencia: 0,
         escala_1a: 686767.00,
       });
     } else {
-      record = await GeneralValues.query().patchAndFetchById(valuesData[0].id, updatePayload);
+      record = await GV.query().patchAndFetchById(valuesData[0].id, updatePayload);
     }
 
     const hasMissing = missing.length > 0;
