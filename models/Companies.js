@@ -74,6 +74,9 @@ class Companies extends BaseModel {
         use_cutoff_date_for_disciplinary_events: { type: 'boolean' },
         vacation_days_remaining: { type: 'string', maxLength: 45 },
         consider_proportional_vacation_days: { type: 'boolean' },
+        banco_codigo: { type: ['integer', 'null'] },
+        numero_cuenta: { type: ['string', 'null'], maxLength: 30 },
+        tipo_cuenta: { type: ['string', 'null'], maxLength: 20 },
         created_at: { type: 'string', format: 'date-time' },
         updated_at: { type: 'string', format: 'date-time' },
         deleted_at: { type: 'string', maxLength: 45 }
