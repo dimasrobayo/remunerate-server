@@ -46,7 +46,7 @@ const login = async (request, response) => {
         
         const isPasswordValid = await bcrypt.compare(password, user.password)
         if (isPasswordValid) {
-            const domain = request.header('origin');
+            const domain = request.dbInfo.domain;
             const token = jwt.sign({ id: user.id, email: user.email, domain }, keys.secretOrKey, {});
 
             const pi = user.personalInfo || {};

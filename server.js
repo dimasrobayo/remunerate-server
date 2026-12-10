@@ -10,7 +10,6 @@ const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const passport = require('passport');
 const multer = require('multer');
-const sessionConfig = require('./utils/sessionConfig');
 require('./config/passport')(passport);
 
 // Importar las rutas centralizadas
@@ -18,6 +17,9 @@ const initializeRoutes = require('./routes');
 
 const PORT = process.env.PORT;
 const HOST = process.env.HOST;
+
+// Detrás de Nginx: IP real del cliente (rate limit) y protocolo (https) desde X-Forwarded-*
+app.set('trust proxy', 1);
 
 app.use(helmet());
 
@@ -48,12 +50,8 @@ app.use(express.urlencoded({
     extended: true
 }));
 
-/**
-* Configurar express-session
-*/
-app.use(sessionConfig);
+// Autenticación stateless por JWT (sin express-session)
 app.use(passport.initialize());
-app.use(passport.session());
 
 app.disable('x-powered-by');
 app.set('port', PORT);

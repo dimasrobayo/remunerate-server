@@ -13,7 +13,7 @@ module.exports = (passport) => {
 
         try {
             // Validate that the token was issued for this tenant
-            const requestDomain = req.header('origin');
+            const requestDomain = req.dbInfo && req.dbInfo.domain;
             if (!jwt_payload.domain || jwt_payload.domain !== requestDomain) {
                 return done(null, false);
             }

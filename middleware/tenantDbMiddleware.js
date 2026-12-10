@@ -29,7 +29,9 @@ function getTenantPool(databaseName) {
 
 // Middleware para la conexión de base de datos del tenant
 const getTenantDatabaseConnection = async (req, res, next) => {
-  const domain = req.header('origin');
+  // Origin identifica al tenant. Las peticiones same-origin (ej. GET del frontend
+  // servido en el mismo dominio que la API) no lo envían: usar el dominio de la petición.
+  const domain = req.header('origin') || (req.get('host') && `${req.protocol}://${req.get('host')}`);
   if (!domain) {
     return res.status(400).send('Falta el header "domain".');
   }
