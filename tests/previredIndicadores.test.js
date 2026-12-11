@@ -60,6 +60,20 @@ Cuprum | 11,44% | 0,1% | 11,54% | 13,06% | Tasa SIS | 1,62%`;
     });
 });
 
+describe('parsePdfTexto — PDF con espacios irregulares (exportado desde Illustrator, ej. agosto 2026)', () => {
+    const fragmentado = `Par  a   Cot  izaciones   a   Pagar en Septiembr  e   2026 (Remuneraciones   Agosto   2026)
+Al   31 de Agosto del 2026: | $ 40.873,77 | Agosto 2026 | $ 71.649 | $ 859.788
+Para  afiliados a una AFP   (90 UF): | $ 3.678.639 | Trab. Dependientes   e Independientes: | $553.553
+Cuprum | 11,44% | 0,1% | 11,54% | Seguro de Invalidez y Sobrevivencia (SIS) (* ) | 1,78%
+Tope Anual (900 UF): | $ 36.786.393 | 4 (D ) | - | Renta  >   $ 1.478.539`;
+    const r = parsePdfTexto(fragmentado);
+
+    test('lee período, UF, UTM, tope, ingreso mínimo, SIS y tramo D', () => {
+        expect(r.periodo).toEqual({ year: 2026, month: 8 });
+        expect(r.indicators).toMatchObject({ value_uf: 40873.77, value_utm: 71649, tope_imponible_afp: 90, renta_minima: 553553, seguro_invalidez_sobrevivencia: 1.78 });
+    });
+});
+
 describe('página de indicadores', () => {
     const $ = cheerio.load(`
         <table><tr><td>AFP</td><td>TASA COTIZACIÓN AFP</td></tr>

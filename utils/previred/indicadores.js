@@ -33,7 +33,7 @@ const topeUF = (label) => {
 
 /** Período "remuneraciones octubre 2026" → { year, month } */
 const leerPeriodo = (texto) => {
-    const m = String(texto).match(/remuneraciones\s+([a-záéíóúñ]+)\s+(\d{4})/i);
+    const m = String(texto).replace(/\s+/g, ' ').match(/remuneraciones\s+([a-záéíóúñ]+)\s+(\d{4})/i);
     if (!m) return null;
     const month = MESES.findIndex(x => x && x.toLowerCase() === m[1].toLowerCase());
     const year = parseInt(m[2], 10);
@@ -60,7 +60,7 @@ const extraerTextoPdf = async (buffer) => {
             const y = it.transform[5];
             let fila = filas.find(f => Math.abs(f.y - y) < 2.5);
             if (!fila) { fila = { y, items: [] }; filas.push(fila); }
-            fila.items.push({ x, w: it.width, s: it.str });
+            fila.items.push({ x, w: it.width, s: it.str, fs: Math.abs(it.transform[3]) || Math.abs(it.transform[0]) || 8 });
         }
         return filas
             .sort((a, b) => b.y - a.y)
@@ -68,9 +68,23 @@ const extraerTextoPdf = async (buffer) => {
                 f.items.sort((a, b) => a.x - b.x);
                 let out = '';
                 let fin = null;
+                let ultimo = '';
+                // Separación según la distancia real al fragmento anterior, en proporción a la letra:
+                // pegado → misma palabra (PDF exportados desde Illustrator parten las palabras en
+                // fragmentos); como un espacio → espacio; lejos (> 6 pt) → otra celda.
                 for (const i of f.items) {
                     if (!i.s.trim()) continue;
-                    out += (fin !== null && i.x - fin > 6 ? ' | ' : (out ? ' ' : '')) + i.s.trim();
+                    const espacioAntes = /^\s/.test(i.s);
+                    const texto = i.s.trim();
+                    if (fin === null) {
+                        out += (out ? ' ' : '') + texto;
+                    } else {
+                        const gap = i.x - fin;
+                        if (gap > 6) out += ' | ' + texto;
+                        else if (gap > i.fs * 0.15 || espacioAntes || /\s$/.test(ultimo)) out += ' ' + texto;
+                        else out += texto;
+                    }
+                    ultimo = i.s;
                     fin = i.x + i.w;
                 }
                 return out;
@@ -94,7 +108,8 @@ const parsePdfTexto = (texto) => {
     let filaUf = 0;
 
     for (const linea of String(texto).split('\n')) {
-        const celdas = linea.split(' | ').map(c => c.trim());
+        // Espacios normalizados: los PDF exportados desde Illustrator dejan espacios irregulares
+        const celdas = linea.split(' | ').map(c => c.replace(/\s+/g, ' ').trim());
         const tras = (re) => {
             const i = celdas.findIndex(c => re.test(c));
             return i >= 0 ? celdas[i + 1] : undefined;
@@ -134,9 +149,9 @@ const parsePdfTexto = (texto) => {
         }
 
         // Asignación familiar: "... | 1 (A) | $ 22.601 | Renta < ó = $ 649.039"
-        const iTramo = celdas.findIndex(c => /^\d \(([ABCD])\)$/.test(c));
+        const iTramo = celdas.findIndex(c => /^\d\(([ABCD])\)$/.test(c.replace(/\s+/g, '')));
         if (iTramo >= 0) {
-            const letra = celdas[iTramo].match(/\(([ABCD])\)/)[1];
+            const letra = celdas[iTramo].replace(/\s+/g, '').match(/\(([ABCD])\)/)[1];
             const valor = celdas[iTramo + 1] || '';
             tramos[letra] = { monto: /\d/.test(valor) ? entero(valor) : 0, ...rangoRenta(celdas[iTramo + 2]) };
         }
