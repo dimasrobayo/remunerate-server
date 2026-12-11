@@ -51,7 +51,7 @@ class User extends BaseModel {
       },
       status: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: StatusUser,
+        modelClass: () => require('./StatusUser'),
         join: {
           from: 'users.status_user_id',
           to: 'status_users.id'
@@ -59,7 +59,7 @@ class User extends BaseModel {
       },
       roles: {
         relation: BaseModel.ManyToManyRelation,
-        modelClass: Role,
+        modelClass: () => require('./Role'),
         join: {
           from: 'users.id',
           through: {

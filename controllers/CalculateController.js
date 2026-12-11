@@ -20,10 +20,10 @@ const liquidation = async (request, response) => {
 
         // Cargar todos los datos necesarios en paralelo
         const [employee, contract, generalValues] = await Promise.all([
-            UserPersonalInfo.query()
+            UserPersonalInfo.bindKnex(request.db).query()
                 .findById(userId)
                 .withGraphFetched('[payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook], healthPension]'),
-            ContractsEmployee.query()
+            ContractsEmployee.bindKnex(request.db).query()
                 .where('user_personal_info_id', userId)
                 .whereNull('deleted_at')
                 .orderBy('created_at', 'desc')
@@ -48,10 +48,10 @@ const liquidation = async (request, response) => {
         // Cargar AFP e ISAPRE del empleado
         const [afpInstitution, saludInstitution] = await Promise.all([
             employee.healthPension?.afp_box
-                ? Institutions.query().findById(employee.healthPension.afp_box)
+                ? Institutions.bindKnex(request.db).query().findById(employee.healthPension.afp_box)
                 : Promise.resolve(null),
             employee.healthPension?.isapre_health
-                ? Institutions.query().findById(employee.healthPension.isapre_health)
+                ? Institutions.bindKnex(request.db).query().findById(employee.healthPension.isapre_health)
                 : Promise.resolve(null),
         ]);
 

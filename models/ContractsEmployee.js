@@ -1,5 +1,4 @@
 const BaseModel = require('./BaseModel');
-const SysValuesList = require('./ValuesLists');
 
 class ContractsEmployee extends BaseModel {
   static get tableName() {
@@ -61,7 +60,7 @@ class ContractsEmployee extends BaseModel {
       },
       agrupacionSeguridad: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.agrupacion_seguridad',
           to: 'sys_values_lists.id'
@@ -69,7 +68,7 @@ class ContractsEmployee extends BaseModel {
       },
       area_employees: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.area',
           to: 'sys_values_lists.id'
@@ -77,7 +76,7 @@ class ContractsEmployee extends BaseModel {
       },
       cargo_employees: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.cargo',
           to: 'sys_values_lists.id'
@@ -85,7 +84,7 @@ class ContractsEmployee extends BaseModel {
       },
       sede_employees: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.sede',
           to: 'sys_values_lists.id'
@@ -93,7 +92,7 @@ class ContractsEmployee extends BaseModel {
       },
       centroCosto: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.centro_costo',
           to: 'sys_values_lists.id'
@@ -101,7 +100,7 @@ class ContractsEmployee extends BaseModel {
       },
       sindicato_employees: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.sindicato',
           to: 'sys_values_lists.id'
@@ -117,7 +116,7 @@ class ContractsEmployee extends BaseModel {
       },
       categoriaIne: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.categoria_ine',
           to: 'sys_values_lists.id'
@@ -125,7 +124,7 @@ class ContractsEmployee extends BaseModel {
       },
       ocupacion_employees: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: SysValuesList,
+        modelClass: () => require('./ValuesLists'),
         join: {
           from: 'contracts_employees.ocupacion',
           to: 'sys_values_lists.id'

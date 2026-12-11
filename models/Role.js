@@ -23,7 +23,7 @@ class Role extends BaseModel {
     return {
       users: {
         relation: BaseModel.ManyToManyRelation,
-        modelClass: User,
+        modelClass: () => require('./User'),
         join: {
           from: 'roles.id',
           through: {

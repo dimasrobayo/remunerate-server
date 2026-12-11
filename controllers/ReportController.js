@@ -293,7 +293,7 @@ const generateMonthlyExcel = async (req, res) => {
             return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
         }
 
-        const records = await MonthlyPayroll.query()
+        const records = await MonthlyPayroll.bindKnex(req.db).query()
             .where({ year, month })
             .orderBy('id', 'asc');
 

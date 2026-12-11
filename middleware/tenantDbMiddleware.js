@@ -1,6 +1,5 @@
 // middleware/tenantDbMiddleware.js
 require('dotenv').config();
-const { Model } = require('objection');
 const Knex = require('knex');
 const helmet = require('helmet');
 
@@ -44,8 +43,9 @@ const getTenantDatabaseConnection = async (req, res, next) => {
     // Reutilizar pool existente para este tenant
     req.db = getTenantPool(tenant.database_name);
 
-    // Bind global para Objection (seguro porque usamos pool compartido por tenant)
-    Model.knex(req.db);
+    // Sin bind global de Objection: con Model.knex(req.db) dos requests concurrentes de
+    // tenants distintos podían leer/escribir en la BD del otro. Los modelos se usan con
+    // Model.bindKnex(req.db) o Model.query(req.db); un uso sin conexión falla en vez de mezclar datos.
 
     req.dbInfo = {
       domain: domain,

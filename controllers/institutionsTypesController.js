@@ -9,7 +9,7 @@ const InstitutionType = require('../models/InstitutionsTypes');
  */
 const getAllInstitutionsTypes = async (request, response) => {
     try {
-        const data = await InstitutionType.query();
+        const data = await InstitutionType.bindKnex(request.db).query();
         return response.status(200).json({
             success: true,
             message: 'List of institution types.',
@@ -35,7 +35,7 @@ const createInstitutionType = async (request, response) => {
     const { name } = request.body;
 
     try {
-        const newInstitutionType = await InstitutionType.query().insert({ name });
+        const newInstitutionType = await InstitutionType.bindKnex(request.db).query().insert({ name });
         return response.status(200).json({
             success: true,
             message: 'Institution type created successfully.',
@@ -61,7 +61,7 @@ const updateInstitutionType = async (request, response) => {
     const { id, name } = request.body;
 
     try {
-        const updatedInstitutionType = await InstitutionType.query().patchAndFetchById(id, { name });
+        const updatedInstitutionType = await InstitutionType.bindKnex(request.db).query().patchAndFetchById(id, { name });
         return response.status(200).json({
             success: true,
             message: 'Institution type updated successfully.',
@@ -88,7 +88,7 @@ const deleteInstitutionType = async (request, response) => {
     const deletedAt = new Date().toISOString().slice(0, 19).replace('T', ' '); // Formato 'YYYY-MM-DD HH:MM:SS'
 
     try {
-        const deletedInstitutionType = await InstitutionType.query().patchAndFetchById(id, {
+        const deletedInstitutionType = await InstitutionType.bindKnex(request.db).query().patchAndFetchById(id, {
             deleted_at: deletedAt
         });
 

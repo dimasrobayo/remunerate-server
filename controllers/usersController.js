@@ -32,7 +32,7 @@ const login = async (request, response) => {
         return response.status(400).json({ success: false, message: 'Formato de email inválido' });
     }
 
-    await User.transaction(async trx => {
+    await request.db.transaction(async trx => {
         const user = await User.query(trx)
         .findOne({ email })
         .withGraphFetched('[roles, personalInfo.[civilianInformation, socialInformation, healthInformation, addressInformation]]');
@@ -252,9 +252,9 @@ const registerWithImage = async (request, response) => {
     
         // add user personal info
         try {
-            const personalInfo = await UserPersonalInfo.transaction(async trx => {
+            const personalInfo = await request.db.transaction(async trx => {
                 // check if personalInfo by document number
-                const personal_info = await UserPersonalInfo.findOneByCondition(
+                const personal_info = await UserPersonalInfo.bindKnex(request.db).findOneByCondition(
                     {
                         document_number: newUser.document_number
                     }
@@ -287,8 +287,8 @@ const registerWithImage = async (request, response) => {
 
         // add user social info
         try {
-            const socialInfo = await UserSocialInfo.transaction(async trx => {
-                const social_info = await UserSocialInfo.findOneByCondition(
+            const socialInfo = await request.db.transaction(async trx => {
+                const social_info = await UserSocialInfo.bindKnex(request.db).findOneByCondition(
                     {
                         user_personal_info_id: user.personal_info.id
                     }
@@ -319,8 +319,8 @@ const registerWithImage = async (request, response) => {
             // Promise resolving to the hashed password.
             const hash = await bcrypt.hash(user.password, 10);
 
-            const addUser = await User.transaction(async trx => {
-                const add_user = await User.findOneByCondition(
+            const addUser = await request.db.transaction(async trx => {
+                const add_user = await User.bindKnex(request.db).findOneByCondition(
                     {
                         user_personal_info_id: user.personal_info.id
                     }
@@ -349,8 +349,8 @@ const registerWithImage = async (request, response) => {
 
         // add roles by user
         try {
-            const addRoles = await UserRoles.transaction(async trx => {
-                const add_roles = await UserRoles.findByCondition(
+            const addRoles = await request.db.transaction(async trx => {
+                const add_roles = await UserRoles.bindKnex(request.db).findByCondition(
                     {
                         users_id: user.user.id,
                         roles_id: user.rol
@@ -400,7 +400,7 @@ const findUsersById = async (request, response) => {
     
     try {
         // Check if user by id
-        const getUser = await User.query()
+        const getUser = await User.bindKnex(request.db).query()
             .findById(id)
             .withGraphFetched('[status, personalInfo.[civilianInformation, socialInformation, healthInformation, addressInformation], roles]');
         
@@ -457,7 +457,7 @@ const findUsersById = async (request, response) => {
 const findByUsers = async (request, response) => {
     try {
         // Retrieve all users with related status and personalInfo
-        const users = await User.query()
+        const users = await User.bindKnex(request.db).query()
         .withGraphFetched('[status, personalInfo]');
         
         if(users.length > 0) {
@@ -523,7 +523,7 @@ const updateWithImage = async (req, res) => {
     }
 
     try {
-        const updatedUser = await User.updateById(user.id, user);
+        const updatedUser = await User.bindKnex(req.db).updateById(user.id, user);
 
         return res.status(200).json({
             success: true,
@@ -567,7 +567,7 @@ const updateWithoutImage = async (request, response) => {
 
     try {
         // Search the user by their ID with all related data
-        const user = await User.query()
+        const user = await User.bindKnex(request.db).query()
             .findById(userId)
             .withGraphFetched('[personalInfo, roles, personalInfo.civilianInformation, personalInfo.socialInformation, personalInfo.healthInformation]');
         
@@ -579,7 +579,7 @@ const updateWithoutImage = async (request, response) => {
         }
 
         // Begin transaction for update user data
-        await User.transaction(async trx => {
+        await request.db.transaction(async trx => {
             // Update User Data
             await User.query(trx)
             .patchAndFetchById(userId, {
@@ -622,7 +622,7 @@ const updateWithoutImage = async (request, response) => {
         });
 
         // Fetch the updated user data
-        const updatedUser = await User.query()
+        const updatedUser = await User.bindKnex(request.db).query()
             .findById(userId)
             .withGraphFetched('[roles, personalInfo.[civilianInformation, socialInformation, healthInformation, addressInformation]]');
 

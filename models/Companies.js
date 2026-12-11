@@ -91,31 +91,15 @@ class Companies extends BaseModel {
     return {
       community: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Community,
+        modelClass: () => require('./Community'),
         join: {
           from: 'sys_companies.sys_community_id',
           to: 'sys_community.id'
         }
       },
-      province: {
-        relation: BaseModel.BelongsToOneRelation,
-        modelClass: Province,
-        join: {
-          from: 'sys_community.provincia_id',
-          to: 'sys_provinces.id'
-        }
-      },
-      region: {
-        relation: BaseModel.BelongsToOneRelation,
-        modelClass: Region,
-        join: {
-          from: 'sys_provinces.region_id',
-          to: 'sys_regions.id'
-        }
-      },
       ccaf: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Institutions,
+        modelClass: () => require('./Institutions'),
         join: {
           from: 'sys_companies.sys_institutions_id_ccaf',
           to: 'sys_institutions.id'
@@ -123,7 +107,7 @@ class Companies extends BaseModel {
       },
       mutual: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Institutions,
+        modelClass: () => require('./Institutions'),
         join: {
           from: 'sys_companies.sys_institutions_id_mutual',
           to: 'sys_institutions.id'

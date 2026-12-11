@@ -1,6 +1,5 @@
 const BaseModel = require('./BaseModel');
 
-const SysConcept = require('./Concepts');
 const PayrollTemplateType = require('./PayrollTemplateType');
 
 class PayrollTemplate extends BaseModel {
@@ -41,7 +40,7 @@ class PayrollTemplate extends BaseModel {
         },
         sysConcept: {
             relation: BaseModel.BelongsToOneRelation,
-            modelClass: SysConcept,
+            modelClass: () => require('./Concepts'),
             join: {
                 from: 'payroll_templates.sys_concept_id',
                 to: 'sys_concepts.id'
@@ -49,7 +48,7 @@ class PayrollTemplate extends BaseModel {
         },
         payrollTemplateType: {
             relation: BaseModel.BelongsToOneRelation,
-            modelClass: PayrollTemplateType,
+            modelClass: () => require('./PayrollTemplateType'),
             join: {
                 from: 'payroll_templates.payroll_templates_type',
                 to: 'payroll_templates_types.id'

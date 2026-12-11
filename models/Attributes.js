@@ -42,7 +42,7 @@ class Attributes extends BaseModel {
     return {
       concept: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Concepts,
+        modelClass: () => require('./Concepts'),
         join: {
           from: 'sys_attributes.sys_concepts_id',
           to: 'sys_concepts.id'

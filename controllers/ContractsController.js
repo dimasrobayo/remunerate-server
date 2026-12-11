@@ -11,7 +11,7 @@ const index = async (request, response) => {
     const { id } = request.params;
     
     try {
-        const contracts = await ContractsEmployee.query()
+        const contracts = await ContractsEmployee.bindKnex(request.db).query()
             .withGraphFetched(`
                 [
                     userPersonalInfo.paymentMethod.company, 
@@ -53,7 +53,7 @@ const index = async (request, response) => {
 const create = async (request, response) => {
     try {
         // Inserta el nuevo usuario junto con la información relacionada
-        const newContracts = await ContractsEmployee.query().insertGraph(request.body, {
+        const newContracts = await ContractsEmployee.bindKnex(request.db).query().insertGraph(request.body, {
             relate: true,  // Asegura que se relacionen correctamente los datos existentes
             allowRefs: true // Permite la referencia de datos existentes si es necesario
         });
@@ -85,7 +85,7 @@ const update = async (request, response) => {
     
     try {
         // Verificar si el contrato existe
-        const existingContract = await ContractsEmployee.query().where('user_personal_info_id', id).whereNull('deleted_at');
+        const existingContract = await ContractsEmployee.bindKnex(request.db).query().where('user_personal_info_id', id).whereNull('deleted_at');
 
         if (!existingContract) {
             return response.status(404).json({
@@ -95,7 +95,7 @@ const update = async (request, response) => {
         }
 
         // Actualizar el registro del contrato con los datos proporcionados
-        const updatedContract = await ContractsEmployee.query()
+        const updatedContract = await ContractsEmployee.bindKnex(request.db).query()
             .patchAndFetchById(id, {...formData});
 
         return response.status(200).json({
@@ -127,7 +127,7 @@ const softDelete = async (request, response) => {
         const deletedAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
 
         // Actualizar el registro con la fecha de eliminación lógica
-        const deletedContract = await ContractsEmployee.query().patchAndFetchById(id, { deleted_at: deletedAt });
+        const deletedContract = await ContractsEmployee.bindKnex(request.db).query().patchAndFetchById(id, { deleted_at: deletedAt });
 
         // Verificar si el contrato fue encontrado
         if (!deletedContract) {

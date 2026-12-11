@@ -66,7 +66,7 @@ class UserPaymentMethod extends BaseModel {
       },
       company: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Companies,
+        modelClass: () => require('./Companies'),
         join: {
           from: 'user_payment_method.sys_companies_id',
           to: 'sys_companies.id'

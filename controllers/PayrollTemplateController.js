@@ -14,7 +14,7 @@ class PayrollTemplateController {
   // Obtener todos los registros
   async index(req, res) {
     try {
-      const payrollTemplates = await PayrollTemplate.query()
+      const payrollTemplates = await PayrollTemplate.bindKnex(req.db).query()
         .withGraphFetched('[sysConcept, payrollTemplateType]')
         .whereNull('deleted_at');
   
@@ -38,11 +38,11 @@ class PayrollTemplateController {
       const { id } = req.params;
 
       const [payrollTemplate, contract] = await Promise.all([
-        UserPersonalInfo.query()
+        UserPersonalInfo.bindKnex(req.db).query()
           .findById(id)
           .withGraphFetched('[payrollTemplates.[payrollTemplateType, sysConcept.remunerationBook.typeLRE], healthPension]')
           .modifyGraph('payrollTemplates', builder => builder.whereNull('deleted_at')),
-        ContractsEmployee.query()
+        ContractsEmployee.bindKnex(req.db).query()
           .where('user_personal_info_id', id)
           .whereNull('deleted_at')
           .withGraphFetched('[cargo_employees, centroCosto]')
@@ -72,10 +72,10 @@ class PayrollTemplateController {
 
       const [afpInstitution, saludInstitution] = await Promise.all([
         payrollTemplate.healthPension?.afp_box
-          ? Institutions.query().findById(payrollTemplate.healthPension.afp_box)
+          ? Institutions.bindKnex(req.db).query().findById(payrollTemplate.healthPension.afp_box)
           : Promise.resolve(null),
         payrollTemplate.healthPension?.isapre_health
-          ? Institutions.query().findById(payrollTemplate.healthPension.isapre_health)
+          ? Institutions.bindKnex(req.db).query().findById(payrollTemplate.healthPension.isapre_health)
           : Promise.resolve(null),
       ]);
 
@@ -118,7 +118,7 @@ class PayrollTemplateController {
     try {
       const { userId, conceptId } = req.params;
       
-      const payrollTemplate = await PayrollTemplate.query()
+      const payrollTemplate = await PayrollTemplate.bindKnex(req.db).query()
       .where('user_personal_info_id', (userId))
       .andWhere('sys_concept_id', conceptId)
       .whereNull('deleted_at');
@@ -148,7 +148,7 @@ class PayrollTemplateController {
   async create(req, res) {
     try {
       const payrollTemplateData = { ...req.body, deleted_at: null };
-      const newPayrollTemplate = await PayrollTemplate.query().insert(payrollTemplateData);
+      const newPayrollTemplate = await PayrollTemplate.bindKnex(req.db).query().insert(payrollTemplateData);
   
       return res.status(201).json({
         success: true,
@@ -170,7 +170,7 @@ class PayrollTemplateController {
       const { id } = req.params;
       const { user_personal_info_id, sys_concept_id, payroll_templates_type, amount } = req.body;
 
-      const updatedPayrollTemplate = await PayrollTemplate.query()
+      const updatedPayrollTemplate = await PayrollTemplate.bindKnex(req.db).query()
       .patchAndFetchById(id, { user_personal_info_id, sys_concept_id, payroll_templates_type, amount });
 
       if (!updatedPayrollTemplate) {
@@ -199,7 +199,7 @@ class PayrollTemplateController {
       const { id } = req.params;
       const deletedAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
   
-      const updatedRows = await PayrollTemplate.query().patchAndFetchById(id, { deleted_at: deletedAt });
+      const updatedRows = await PayrollTemplate.bindKnex(req.db).query().patchAndFetchById(id, { deleted_at: deletedAt });
   
       if (!updatedRows) {
         return res.status(404).json({
@@ -224,7 +224,7 @@ class PayrollTemplateController {
 
   async payrollTemplatesType(req, res) {
     try {
-      const payrollTemplates = await PayrollTemplateType.query()
+      const payrollTemplates = await PayrollTemplateType.bindKnex(req.db).query()
         .whereNull('deleted_at');
   
       return res.status(200).json({

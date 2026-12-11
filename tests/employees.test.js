@@ -33,6 +33,15 @@ const makeDb = () => {
     return db;
 };
 
+// El controller usa UserPersonalInfo.bindKnex(req.db).query(): se devuelve la propia
+// clase para que los spyOn sobre UserPersonalInfo.query sigan aplicando.
+beforeEach(() => {
+    jest.spyOn(UserPersonalInfo, 'bindKnex').mockReturnValue(UserPersonalInfo);
+});
+afterEach(() => {
+    jest.restoreAllMocks();
+});
+
 // ─── index ────────────────────────────────────────────────────────────────────
 
 describe('index (listado completo)', () => {

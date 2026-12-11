@@ -51,7 +51,7 @@ class UserAddress extends BaseModel {
       },
       community: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Community,
+        modelClass: () => require('./Community'),
         join: {
           from: 'user_addresses.sys_community_id',
           to: 'sys_community.id'

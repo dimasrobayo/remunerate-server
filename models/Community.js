@@ -26,7 +26,7 @@ class Community extends BaseModel {
     return {
       province: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Province,
+        modelClass: () => require('./Province'),
         join: {
           from: 'sys_community.provincia_id',
           to: 'sys_provinces.id'

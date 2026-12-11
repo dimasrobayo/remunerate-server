@@ -61,7 +61,7 @@ class ValueList extends BaseModel {
     return {
       list: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Lists,
+        modelClass: () => require('./Lists'),
         join: {
           from: 'sys_values_lists.sys_lists_id',
           to: 'sys_lists.id'

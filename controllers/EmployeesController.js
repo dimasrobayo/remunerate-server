@@ -16,7 +16,7 @@ const UserPaymentMethod = require('../models/UserPaymentMethod');
  */
 const index = async (request, response) => {
     try {
-        const users = await UserPersonalInfo.query()
+        const users = await UserPersonalInfo.bindKnex(request.db).query()
             .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod.company]')
             .whereNull('user_personal_info.deleted_at')
             .select(
@@ -50,7 +50,7 @@ const index = async (request, response) => {
  */
 const list = async (request, response) => {
     try {
-        const users = await UserPersonalInfo.query()
+        const users = await UserPersonalInfo.bindKnex(request.db).query()
             .select(
                 'id', 'name', 'lastname', 'document_number',
                 request.db.raw(
@@ -86,7 +86,7 @@ const list = async (request, response) => {
 const getUserById = async (request, response) => {
     const { id } = request.params;
     try {
-        const user = await UserPersonalInfo.query().findById(id).whereNull('deleted_at')
+        const user = await UserPersonalInfo.bindKnex(request.db).query().findById(id).whereNull('deleted_at')
             .withGraphFetched('[socialInformation, addressInformation.community.province.region, civilianInformation, healthInformation, healthPension, paymentMethod, paymentMethod.company]');
 
         if (!user) {
@@ -136,7 +136,7 @@ const create = async (request, response) => {
             });
         }
 
-        const newUser = await UserPersonalInfo.query().insertGraph(body, {
+        const newUser = await UserPersonalInfo.bindKnex(request.db).query().insertGraph(body, {
             relate: true,
             allowRefs: true
         });
@@ -190,7 +190,7 @@ const update = async (request, response) => {
         }
 
         // Primero, actualiza el modelo principal
-        const updatedUser = await UserPersonalInfo.query().patchAndFetchById(id, {
+        const updatedUser = await UserPersonalInfo.bindKnex(request.db).query().patchAndFetchById(id, {
             name,
             lastname,
             mother_lastname,
@@ -292,7 +292,7 @@ const softDelete = async (request, response) => {
     const { id } = request.params;
     try {
         const deletedAt = new Date().toISOString().slice(0, 19).replace('T', ' ');
-        const deletedUser = await UserPersonalInfo.query().patchAndFetchById(id, { deleted_at: deletedAt });
+        const deletedUser = await UserPersonalInfo.bindKnex(request.db).query().patchAndFetchById(id, { deleted_at: deletedAt });
 
         if (!deletedUser) {
             return response.status(404).json({

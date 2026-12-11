@@ -1,8 +1,5 @@
 const BaseModel = require('./BaseModel');
 const User = require('./User');
-const UserCivilianInformation = require('./UserCivilianInfo');
-const UserSocialInformation = require('./UserSocialInfo');
-const UserHealthInformation = require('./UserHealthInfo');
 const UserAddress = require('./UserAddress');
 const UserHealthPension = require('./UserHealthPension');
 const UserPaymentMethod = require('./UserPaymentMethod');
@@ -36,7 +33,7 @@ class UserPersonalInfo extends BaseModel {
     return {
       user: {
         relation: BaseModel.HasOneRelation,
-        modelClass: User,
+        modelClass: () => require('./User'),
         join: {
           from: 'user_personal_info.id',
           to: 'users.user_personal_info_id'
@@ -44,7 +41,7 @@ class UserPersonalInfo extends BaseModel {
       },
       civilianInformation: {
         relation: BaseModel.HasOneRelation,
-        modelClass: UserCivilianInformation,
+        modelClass: () => require('./UserCivilianInfo'),
         join: {
           from: 'user_personal_info.id',
           to: 'user_civilian_information.user_personal_info_id'
@@ -52,7 +49,7 @@ class UserPersonalInfo extends BaseModel {
       },
       socialInformation: {
         relation: BaseModel.HasOneRelation,
-        modelClass: UserSocialInformation,
+        modelClass: () => require('./UserSocialInfo'),
         join: {
           from: 'user_personal_info.id',
           to: 'user_social_information.user_personal_info_id'
@@ -60,7 +57,7 @@ class UserPersonalInfo extends BaseModel {
       },
       healthInformation: {
         relation: BaseModel.HasOneRelation,
-        modelClass: UserHealthInformation,
+        modelClass: () => require('./UserHealthInfo'),
         join: {
           from: 'user_personal_info.id',
           to: 'user_health_information.user_personal_info_id'
@@ -68,7 +65,7 @@ class UserPersonalInfo extends BaseModel {
       },
       addressInformation: {
         relation: BaseModel.ManyToManyRelation,
-        modelClass: UserAddress,
+        modelClass: () => require('./UserAddress'),
         join: {
           from: 'user_personal_info.id',
           through: {
@@ -80,7 +77,7 @@ class UserPersonalInfo extends BaseModel {
       },
       healthPension: {
         relation: BaseModel.HasOneRelation,
-        modelClass: UserHealthPension,
+        modelClass: () => require('./UserHealthPension'),
         join: {
           from: 'user_personal_info.id',
           to: 'user_health_pension.user_personal_info_id'
@@ -88,7 +85,7 @@ class UserPersonalInfo extends BaseModel {
       },
       paymentMethod: {
         relation: BaseModel.HasOneRelation,
-        modelClass: UserPaymentMethod,
+        modelClass: () => require('./UserPaymentMethod'),
         join: {
           from: 'user_personal_info.id',
           to: 'user_payment_method.user_personal_info_id'
@@ -96,7 +93,7 @@ class UserPersonalInfo extends BaseModel {
       },
       payrollTemplates: {
         relation: BaseModel.HasManyRelation,
-        modelClass: PayrollTemplate,
+        modelClass: () => require('./PayrollTemplate'),
         join: {
           from: 'user_personal_info.id',
           to: 'payroll_templates.user_personal_info_id'

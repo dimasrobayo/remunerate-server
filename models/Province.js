@@ -27,7 +27,7 @@ class Province extends BaseModel {
     return {
       region: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: Region,
+        modelClass: () => require('./Region'),
         join: {
           from: 'sys_provinces.region_id',
           to: 'sys_regions.id'
@@ -35,7 +35,7 @@ class Province extends BaseModel {
       },
       communities: {
         relation: BaseModel.HasManyRelation,
-        modelClass: Community,
+        modelClass: () => require('./Community'),
         join: {
           from: 'sys_provinces.id',
           to: 'sys_community.provincia_id'

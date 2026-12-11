@@ -1,7 +1,5 @@
 const BaseModel = require('./BaseModel');
 const Attributes = require('./Attributes');
-const TypesConcept = require('./TypesConcepts');
-const InternalCategory = require('./InternalCategories');
 const RemunerationBook = require('./RemunerationBook');
 
 class Concept extends BaseModel {
@@ -40,7 +38,7 @@ class Concept extends BaseModel {
     return {
       attributes: {
         relation: BaseModel.HasOneRelation,
-        modelClass: Attributes,
+        modelClass: () => require('./Attributes'),
         join: {
           from: 'sys_concepts.id',
           to: 'sys_attributes.sys_concepts_id'
@@ -48,7 +46,7 @@ class Concept extends BaseModel {
       },
       typesConcept: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: TypesConcept,
+        modelClass: () => require('./TypesConcepts'),
         join: {
           from: 'sys_concepts.sys_types_concepts_id',
           to: 'sys_types_concepts.id'
@@ -56,7 +54,7 @@ class Concept extends BaseModel {
       },
       internalCategory: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: InternalCategory,
+        modelClass: () => require('./InternalCategories'),
         join: {
           from: 'sys_concepts.sys_internal_categories_id',
           to: 'sys_internal_categories.id'
@@ -64,7 +62,7 @@ class Concept extends BaseModel {
       },
       remunerationBook: {
         relation: BaseModel.BelongsToOneRelation,
-        modelClass: RemunerationBook,
+        modelClass: () => require('./RemunerationBook'),
         join: {
           from: 'sys_concepts.sys_libro_remuneraciones_electrico_id',
           to: 'sys_libro_remuneraciones_electrico.id'

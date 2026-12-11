@@ -20,11 +20,11 @@ const calculate = async (req, res) => {
         }
 
         const [employee, contract, generalValues] = await Promise.all([
-            UserPersonalInfo.query()
+            UserPersonalInfo.bindKnex(req.db).query()
                 .findById(userId)
                 .withGraphFetched('[payrollTemplates.[sysConcept.remunerationBook], healthPension]')
                 .modifyGraph('payrollTemplates', builder => builder.whereNull('deleted_at')),
-            ContractsEmployee.query()
+            ContractsEmployee.bindKnex(req.db).query()
                 .where('user_personal_info_id', userId)
                 .whereNull('deleted_at')
                 .orderBy('created_at', 'desc')
@@ -83,10 +83,10 @@ const calculate = async (req, res) => {
 
         const [afpInstitution, saludInstitution] = await Promise.all([
             employee.healthPension?.afp_box
-                ? Institutions.query().findById(employee.healthPension.afp_box)
+                ? Institutions.bindKnex(req.db).query().findById(employee.healthPension.afp_box)
                 : Promise.resolve(null),
             employee.healthPension?.isapre_health
-                ? Institutions.query().findById(employee.healthPension.isapre_health)
+                ? Institutions.bindKnex(req.db).query().findById(employee.healthPension.isapre_health)
                 : Promise.resolve(null),
         ]);
 
@@ -207,7 +207,7 @@ const calculate = async (req, res) => {
         };
 
         // Verificar si ya existe un draft para este período
-        const existing = await MonthlyPayroll.query()
+        const existing = await MonthlyPayroll.bindKnex(req.db).query()
             .where({ employee_id: userId, year, month, status: 'draft' })
             .first();
 
@@ -241,9 +241,9 @@ const calculate = async (req, res) => {
 
         let record;
         if (existing) {
-            record = await MonthlyPayroll.query().patchAndFetchById(existing.id, payrollData);
+            record = await MonthlyPayroll.bindKnex(req.db).query().patchAndFetchById(existing.id, payrollData);
         } else {
-            record = await MonthlyPayroll.query().insert(payrollData);
+            record = await MonthlyPayroll.bindKnex(req.db).query().insert(payrollData);
         }
 
         return res.status(200).json({
@@ -284,7 +284,7 @@ const index = async (req, res) => {
             return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
         }
 
-        const records = await MonthlyPayroll.query()
+        const records = await MonthlyPayroll.bindKnex(req.db).query()
             .where({ year, month })
             .orderBy('id', 'asc');
 
@@ -306,7 +306,7 @@ const index = async (req, res) => {
 const show = async (req, res) => {
     try {
         const { id } = req.params;
-        const record = await MonthlyPayroll.query().findById(id);
+        const record = await MonthlyPayroll.bindKnex(req.db).query().findById(id);
 
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
@@ -333,7 +333,7 @@ const show = async (req, res) => {
 const approve = async (req, res) => {
     try {
         const { id } = req.params;
-        const record = await MonthlyPayroll.query().findById(id);
+        const record = await MonthlyPayroll.bindKnex(req.db).query().findById(id);
 
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
@@ -342,7 +342,7 @@ const approve = async (req, res) => {
             return res.status(400).json({ success: false, message: `No se puede aprobar una liquidación en estado '${record.status}'.` });
         }
 
-        const updated = await MonthlyPayroll.query().patchAndFetchById(id, {
+        const updated = await MonthlyPayroll.bindKnex(req.db).query().patchAndFetchById(id, {
             status:        'approved',
             approved_by:   req.user?.id || null,
             approved_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
@@ -386,7 +386,7 @@ const approve = async (req, res) => {
 const markPaid = async (req, res) => {
     try {
         const { id } = req.params;
-        const record = await MonthlyPayroll.query().findById(id);
+        const record = await MonthlyPayroll.bindKnex(req.db).query().findById(id);
 
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
@@ -395,7 +395,7 @@ const markPaid = async (req, res) => {
             return res.status(400).json({ success: false, message: `No se puede marcar como pagada una liquidación en estado '${record.status}'.` });
         }
 
-        const updated = await MonthlyPayroll.query().patchAndFetchById(id, {
+        const updated = await MonthlyPayroll.bindKnex(req.db).query().patchAndFetchById(id, {
             status:    'paid',
             paid_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
         });
@@ -412,7 +412,7 @@ const markPaid = async (req, res) => {
 const destroy = async (req, res) => {
     try {
         const { id } = req.params;
-        const record = await MonthlyPayroll.query().findById(id);
+        const record = await MonthlyPayroll.bindKnex(req.db).query().findById(id);
 
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
@@ -421,7 +421,7 @@ const destroy = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Solo se pueden eliminar liquidaciones en estado draft.' });
         }
 
-        await MonthlyPayroll.query().deleteById(id);
+        await MonthlyPayroll.bindKnex(req.db).query().deleteById(id);
         return res.status(200).json({ success: true, message: 'Liquidación eliminada.' });
     } catch (error) {
         return res.status(500).json({ success: false, message: 'Error al eliminar la liquidación.', error: error.message });
@@ -435,7 +435,7 @@ const history = async (req, res) => {
     try {
         const { employeeId } = req.params;
 
-        const records = await MonthlyPayroll.query()
+        const records = await MonthlyPayroll.bindKnex(req.db).query()
             .where({ employee_id: employeeId })
             .orderBy([{ column: 'year', order: 'desc' }, { column: 'month', order: 'desc' }]);
 
@@ -467,13 +467,13 @@ const certificado = async (req, res) => {
             return res.status(400).json({ success: false, message: 'year es requerido.' });
         }
 
-        const employee = await UserPersonalInfo.query().findById(employeeId);
+        const employee = await UserPersonalInfo.bindKnex(req.db).query().findById(employeeId);
         if (!employee) {
             return res.status(404).json({ success: false, message: 'Empleado no encontrado.' });
         }
 
         // Solo liquidaciones aprobadas o pagadas del año
-        const records = await MonthlyPayroll.query()
+        const records = await MonthlyPayroll.bindKnex(req.db).query()
             .where({ employee_id: employeeId, year: parseInt(year) })
             .whereIn('status', ['approved', 'paid'])
             .orderBy('month', 'asc');
