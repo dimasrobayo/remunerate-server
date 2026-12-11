@@ -241,6 +241,67 @@ const calcularSalud = (baseImponibleSalud, healthPension, saludInstitution, uf, 
     return Math.max(legal, Math.round(plan));
 };
 
+/**
+ * Tipo de trabajador según Tabla N°5 de Previred (user_health_pension.tipo_trabajador):
+ * 0 activo · 1 pensionado y cotiza · 2 pensionado y no cotiza · 3 activo desde 65 años
+ * 8 exento de cotizar · 9 pensionado por invalidez parcial.
+ */
+const tipoTrabajador = (healthPension) => {
+    const t = parseInt(healthPension?.tipo_trabajador);
+    return isNaN(t) ? 0 : t;
+};
+
+/** Régimen previsional (Tabla N°4): AFP, INP (IPS ex INP) o SIP (sin institución). */
+const regimenPrevisional = (healthPension) => {
+    if (tipoTrabajador(healthPension) === 8) return 'SIP';
+    if (/antiguo/i.test(healthPension?.pension_system || '')) return 'INP';
+    return 'AFP';
+};
+
+/**
+ * Qué cotizaciones y aportes aplican según régimen, tipo de trabajador y contrato
+ * (manual Previred 105 campos, campos 28, 29, 94, 95 y 101-102).
+ */
+const reglasCotizacion = (healthPension, contract) => {
+    const tipo    = tipoTrabajador(healthPension);
+    const regimen = regimenPrevisional(healthPension);
+    return {
+        tipo,
+        regimen,
+        cotizaPension:         regimen !== 'SIP' && ![2, 8].includes(tipo),
+        pagaSis:               regimen === 'AFP' && tipo === 0,
+        pagaExpectativaVida:   regimen === 'AFP' && tipo === 0,
+        pagaRentabilidad:      regimen === 'AFP' && [0, 9].includes(tipo),
+        // Pensionados (salvo invalidez parcial) y contratos sin seguro de cesantía no cotizan AFC
+        cotizaCesantia:        ![1, 2].includes(tipo) && String(contract?.seguro_cesantia) !== 'false',
+    };
+};
+
+/**
+ * Días del período cubiertos por el contrato, en mes comercial de 30 días.
+ * Un contrato que empieza el día 15 cubre 16 días; uno que termina el 10, 10 días.
+ * Si termina el último día del mes (ej. 28 de febrero) cuenta hasta el día 30.
+ */
+const diasContratadosEnPeriodo = (fechaInicio, fechaTermino, year, month) => {
+    const parse = (v) => {
+        if (!v) return null;
+        const d = new Date(`${String(v instanceof Date ? v.toISOString() : v).slice(0, 10)}T00:00:00`);
+        return isNaN(d) ? null : d;
+    };
+    const ultimoDia = new Date(year, month, 0).getDate();
+    const pInicio   = new Date(year, month - 1, 1);
+    const pFin      = new Date(year, month - 1, ultimoDia);
+    const inicio    = parse(fechaInicio);
+    const fin       = parse(fechaTermino);
+
+    if (inicio && inicio > pFin) return 0;
+    if (fin && fin < pInicio) return 0;
+
+    const desde = inicio && inicio >= pInicio ? Math.min(inicio.getDate(), DIAS_MES) : 1;
+    const hasta = fin && fin <= pFin && fin.getDate() < ultimoDia ? Math.min(fin.getDate(), DIAS_MES) : DIAS_MES;
+    return Math.max(0, hasta - desde + 1);
+};
+
 // ─── Cálculo ──────────────────────────────────────────────────────────────────
 
 /**
@@ -252,8 +313,9 @@ const calcularSalud = (baseImponibleSalud, healthPension, saludInstitution, uf, 
  * @param {Object} generalValues    - sys_general_values
  * @param {Object} afpInstitution   - institución AFP del empleado { name, value }
  * @param {Object} saludInstitution - institución salud del empleado { name, value }
- * @param {Object} novedades        - novedades del período que afectan la base imponible:
- *   { montoHorasExtra, diasAusencia, diasLicenciaSinGoce, minutosAtraso }
+ * @param {Object} novedades        - novedades del período y datos del empleador:
+ *   { diasContratados (default 30), montoHorasExtra, diasAusencia, diasLicencia, diasLicenciaSinGoce,
+ *     minutosAtraso, empresa: { tieneCcaf, tasaAccidentes } }
  * @param {Object} parametros       - parámetros legales vigentes del período (getParametrosLegales)
  * @returns {{ templates: Array, resumen: Object }}
  */
@@ -290,9 +352,22 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
         return { ...pt, amount, _code: code };
     });
 
+    // Mes incompleto (ingreso o término dentro del período): los haberes fijos se pagan
+    // en proporción a los días de contrato. Las inasistencias se valorizan sobre el mes completo.
+    const esFijo = (pt) => !pt.sysConcept?.formula && pt.amount && (isHaberAfecto(pt) || isHaberExento(pt));
+    const diasContratados = novedades.diasContratados === undefined
+        ? DIAS_MES
+        : Math.max(0, Math.min(DIAS_MES, num(novedades.diasContratados)));
+    const haberesAfectosMensual = resolved
+        .filter(pt => esFijo(pt) && isHaberAfecto(pt))
+        .reduce((s, pt) => s + pt.amount, 0);
+    const proporcionales = diasContratados < DIAS_MES
+        ? resolved.map(pt => (esFijo(pt) ? { ...pt, amount: Math.round(pt.amount * diasContratados / DIAS_MES) } : pt))
+        : resolved;
+
     let haberesAfectosFijos = 0;
     let totalHabeExento     = 0;
-    resolved.forEach(pt => {
+    proporcionales.forEach(pt => {
         if (!pt.sysConcept?.formula && pt.amount) {
             if (isHaberAfecto(pt)) haberesAfectosFijos += pt.amount;
             if (isHaberExento(pt)) totalHabeExento     += pt.amount;
@@ -302,7 +377,7 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
     // Paso 2: novedades del período. Las horas extra suman a la base imponible;
     // los días no trabajados (inasistencias, licencias sin goce) y los atrasos la reducen.
     const montoHorasExtra    = Math.round(num(novedades.montoHorasExtra));
-    const valorDia           = haberesAfectosFijos / DIAS_MES;
+    const valorDia           = haberesAfectosMensual / DIAS_MES;
     const descuentoAusencia  = Math.round(num(novedades.diasAusencia) * valorDia);
     const descuentoLicencias = Math.round(num(novedades.diasLicenciaSinGoce) * valorDia);
     const descuentoAtraso    = Math.round((num(novedades.minutosAtraso) / MINUTOS_DIA) * valorDia);
@@ -317,7 +392,7 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
         pctAfp, pctSalud,
     };
 
-    const withFormulas = resolved.map(pt => {
+    const withFormulas = proporcionales.map(pt => {
         const formula = pt.sysConcept?.formula;
 
         if (formula && formula.trim() !== '') {
@@ -333,7 +408,16 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
 
     // Asignación familiar: haber exento, no imponible ni tributable. Si la plantilla
     // no tiene el concepto 2311 y corresponde pago, se agrega una línea automática.
-    const asignacion = calcularAsignacionFamiliar(healthPension, parametros);
+    // Días trabajados (campo 13 de Previred): días de contrato menos inasistencias y licencias.
+    const diasLicencia   = num(novedades.diasLicencia);
+    const diasTrabajados = Math.max(0, Math.round(diasContratados - num(novedades.diasAusencia) - diasLicencia));
+
+    // Con menos de 25 días trabajados se paga en proporción (AF = VC × CT / 30 × días),
+    // salvo licencia médica o accidente del trabajo, que mantienen el valor completo.
+    let asignacion = calcularAsignacionFamiliar(healthPension, parametros);
+    if (diasTrabajados < 25 && diasLicencia === 0 && asignacion.total > 0) {
+        asignacion = { ...asignacion, total: Math.round(asignacion.total / DIAS_MES * diasTrabajados), proporcional: true };
+    }
     const tieneConcepto = withFormulas.some(pt => pt._code === CODES.ASIGNACION_FAMILIAR);
     if (!tieneConcepto && asignacion.total > 0) {
         withFormulas.push({
@@ -358,13 +442,16 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
     const baseImponibleCesantia = Math.min(rentaImponible, topCesantia);
 
     const isAuto = (pt) => !pt.amount && !pt.sysConcept?.formula;
-    const cesantia = tasasCesantia(contract, parametros);
+    const reglas = reglasCotizacion(healthPension, contract);
+    const cesantia = reglas.cotizaCesantia
+        ? tasasCesantia(contract, parametros)
+        : { tipo: 'no_cotiza', trabajador: 0, empleador: 0 };
 
     const conPrevision = withFormulas.map(pt => {
         if (!isAuto(pt)) return pt;
         let amount = pt.amount;
         if (pt._code === CODES.AFP) {
-            amount = Math.round(baseImponibleAfp * (pctAfp / 100));
+            amount = reglas.cotizaPension ? Math.round(baseImponibleAfp * (pctAfp / 100)) : 0;
         } else if (pt._code === CODES.SALUD) {
             amount = calcularSalud(baseImponibleAfp, healthPension, saludInstitution, uf, pctSaludLegal);
         } else if (pt._code === CODES.CESANTIA) {
@@ -385,6 +472,39 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
     const rebajaSalud    = Math.min(montoCodigo(CODES.SALUD), Math.round(baseImponibleAfp * (pctSaludLegal / 100)));
     const rebajaCesantia = montoCodigo(CODES.CESANTIA);
     const rentaTributable = Math.max(0, rentaImponible - rebajaAfp - rebajaSalud - rebajaCesantia);
+
+    // Aportes del empleador (no afectan el líquido): SIS, Expectativa de Vida y Rentabilidad
+    // Protegida (Ley 21.735) sobre la renta imponible AFP; cesantía y accidentes del trabajo.
+    const empresa   = novedades.empresa || {};
+    const tasa      = (campo) => (generalValues?.[campo] === null || generalValues?.[campo] === undefined ? null : num(generalValues[campo]));
+    const faltantes = [];
+    const aporte = (aplica, campo) => {
+        if (!aplica) return 0;
+        const t = tasa(campo);
+        if (t === null) { faltantes.push(campo); return 0; }
+        return Math.round(baseImponibleAfp * (t / 100));
+    };
+    const aportesEmpleador = {
+        sis:                   aporte(reglas.pagaSis, 'seguro_invalidez_sobrevivencia'),
+        expectativaVida:       aporte(reglas.pagaExpectativaVida, 'expectativa_vida'),
+        rentabilidadProtegida: aporte(reglas.pagaRentabilidad, 'rentabilidad_protegida'),
+        cesantia:              Math.round(baseImponibleCesantia * (cesantia.empleador / 100)),
+        accidentesTrabajo:     Math.round(baseImponibleAfp * (num(empresa.tasaAccidentes) / 100)),
+    };
+    aportesEmpleador.total = Object.values(aportesEmpleador).reduce((s, v) => s + v, 0);
+    aportesEmpleador.faltantes = faltantes;
+
+    // Distribución de la salud (campos 70, 80, 81 y 90 de Previred)
+    const saludMonto  = montoCodigo(CODES.SALUD);
+    const saludLegal  = Math.round(baseImponibleAfp * (pctSaludLegal / 100));
+    const salud = isFonasa(saludInstitution)
+        ? (() => {
+            const pctCcaf = empresa.tieneCcaf ? tasa('pct_ccaf_salud') : null;
+            const ccaf    = pctCcaf === null ? 0 : Math.min(saludMonto, Math.round(baseImponibleAfp * (pctCcaf / 100)));
+            if (empresa.tieneCcaf && pctCcaf === null) faltantes.push('pct_ccaf_salud');
+            return { institucion: 'fonasa', total: saludMonto, fonasa: saludMonto - ccaf, ccaf };
+        })()
+        : { institucion: 'isapre', total: saludMonto, obligatoria: Math.min(saludMonto, saludLegal), adicional: Math.max(0, saludMonto - saludLegal) };
 
     const templates = conPrevision.map(pt => {
         let amount = pt.amount;
@@ -409,7 +529,13 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
             baseImponibleCesantia,
             rentaTributable,
             sistemaAntiguo,
+            diasContratados,
+            diasTrabajados,
+            tipoTrabajador: reglas.tipo,
+            regimen:        reglas.regimen,
             cesantia,
+            salud,
+            aportesEmpleador,
             asignacionFamiliar: {
                 ...asignacion,
                 cargas: cargasFamiliares(healthPension),
@@ -451,4 +577,5 @@ const calcularImpuestoUnico = (rentaTributable, utm, tramos) => {
 module.exports = {
     calculatePayroll, calcularLiquidacion, calcularImpuestoUnico, evalFormula,
     tasasCesantia, totalCargas, aniosContrato,
+    diasContratadosEnPeriodo, reglasCotizacion, regimenPrevisional,
 };

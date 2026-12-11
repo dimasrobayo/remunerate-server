@@ -12,6 +12,7 @@ class ContractsEmployee extends BaseModel {
       properties: {
         id: { type: 'integer' },
         user_personal_info_id: { type: 'integer' },
+        company_id: { type: ['integer', 'null'] },
         status: { type: 'integer' },
         nombre_contrato: { type: 'string' },
         tipo_contrato: { type: 'string' },
@@ -50,6 +51,14 @@ class ContractsEmployee extends BaseModel {
 
   static get relationMappings() {
     return {
+      company: {
+        relation: BaseModel.BelongsToOneRelation,
+        modelClass: () => require('./Companies'),
+        join: {
+          from: 'contracts_employees.company_id',
+          to: 'sys_companies.id'
+        }
+      },
       userPersonalInfo: {
         relation: BaseModel.BelongsToOneRelation,
         modelClass: () => require('./UserPersonalInfo'),

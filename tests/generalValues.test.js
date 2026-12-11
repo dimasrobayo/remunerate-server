@@ -192,6 +192,22 @@ describe('parsePrevired', () => {
         });
     });
 
+    test('lee las tasas de Seguro Social y la distribución CCAF', () => {
+        const conTasas = html + `
+        <table>
+            <tr><td colspan="2"><strong>SEGURO SOCIAL</strong></td></tr>
+            <tr><td>Rentabilidad Protegida</td><td><strong>0.90%</strong></td></tr>
+            <tr><td>Expectativa de Vida</td><td><strong>0.71%</strong></td></tr>
+        </table>
+        <table>
+            <tr><td colspan="2"><strong>DISTRIBUCIÓN DEL 7% SALUD, PARA EMPLEADORES AFILIADO A CCAF (*)</strong></td></tr>
+            <tr><td>CCAF</td><td><strong>4,2% R.I.</strong></td></tr>
+            <tr><td>FONASA</td><td><strong>2,8% R.I.</strong></td></tr>
+        </table>`;
+        const { indicators } = parsePrevired(conTasas);
+        expect(indicators).toMatchObject({ rentabilidad_protegida: 0.9, expectativa_vida: 0.71, pct_ccaf_salud: 4.2, seguro_invalidez_sobrevivencia: 1.79 });
+    });
+
     test('sin tabla de asignación familiar retorna null', () => {
         expect(parsePrevired(html).asignacionFamiliar).toBeNull();
     });

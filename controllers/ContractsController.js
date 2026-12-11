@@ -14,6 +14,7 @@ const index = async (request, response) => {
         const contracts = await ContractsEmployee.bindKnex(request.db).query()
             .withGraphFetched(`
                 [
+                    company,
                     userPersonalInfo.paymentMethod.company, 
                     agrupacionSeguridad, 
                     area_employees, 

@@ -15,7 +15,11 @@ const VALUE_FIELDS = [
     'value_uf', 'value_uf_anterior', 'value_utm', 'renta_minima',
     'tope_imponible_afp', 'tope_imponible_seguro_cesantia', 'tope_imponible_sistema_antiguo',
     'seguro_invalidez_sobrevivencia', 'escala_1a',
+    'expectativa_vida', 'rentabilidad_protegida', 'pct_ccaf_salud',
 ];
+
+// Campos que pueden quedar en null (columnas NULL en BD: aún no informados para el período)
+const NULLABLE_FIELDS = ['value_uf_anterior', 'expectativa_vida', 'rentabilidad_protegida', 'pct_ccaf_salud'];
 
 const nombrePeriodo = (year, month) => `${MESES[month]} ${year}`;
 
@@ -29,12 +33,12 @@ const isValidPeriodo = (year, month) =>
     Number.isInteger(year) && year >= 2000 && year <= 2100 &&
     Number.isInteger(month) && month >= 1 && month <= 12;
 
-/** Convierte los DECIMAL a número. value_uf_anterior puede quedar null. */
+/** Convierte los DECIMAL a número. Los NULLABLE_FIELDS pueden quedar null. */
 const normalizeValues = (row) => {
     if (!row) return null;
     const out = { ...row };
     for (const f of VALUE_FIELDS) {
-        if (f === 'value_uf_anterior') {
+        if (NULLABLE_FIELDS.includes(f)) {
             out[f] = row[f] === null || row[f] === undefined ? null : parseFloat(row[f]) || 0;
         } else {
             out[f] = parseFloat(row[f]) || 0;
@@ -45,13 +49,13 @@ const normalizeValues = (row) => {
 
 /**
  * Toma solo los campos de indicadores presentes y numéricos en `data`.
- * Solo value_uf_anterior acepta null (el resto son NOT NULL en BD y se ignoran si vienen vacíos).
+ * Solo los NULLABLE_FIELDS aceptan null (el resto son NOT NULL en BD y se ignoran si vienen vacíos).
  */
 const pickValues = (data) => {
     const out = {};
     for (const f of VALUE_FIELDS) {
         const v = data[f];
-        if (v === null && f === 'value_uf_anterior') { out[f] = null; continue; }
+        if (v === null && NULLABLE_FIELDS.includes(f)) { out[f] = null; continue; }
         if (v === undefined || v === null || v === '') continue;
         const n = parseFloat(v);
         if (!isNaN(n)) out[f] = n;
@@ -115,7 +119,7 @@ const saveGeneralValues = async (db, year, month, data, origen = 'manual') => {
         const base = (await findNearestValues(db, year, month)) || {};
         const row = { year, month, origen, deleted_at: null };
         for (const f of VALUE_FIELDS) {
-            row[f] = values[f] !== undefined ? values[f] : (base[f] ?? (f === 'value_uf_anterior' ? null : 0));
+            row[f] = values[f] !== undefined ? values[f] : (base[f] ?? (NULLABLE_FIELDS.includes(f) ? null : 0));
         }
         await db('sys_general_values').insert(row);
     }

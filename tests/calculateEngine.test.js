@@ -1,4 +1,4 @@
-const { calculatePayroll, calcularLiquidacion, calcularImpuestoUnico, evalFormula } = require('../utils/calculateEngine');
+const { calculatePayroll, calcularLiquidacion, calcularImpuestoUnico, evalFormula, diasContratadosEnPeriodo } = require('../utils/calculateEngine');
 
 // ─── Fixtures reutilizables ───────────────────────────────────────────────────
 
@@ -453,5 +453,139 @@ describe('calcularLiquidacion — asignación familiar', () => {
         const sinTabla = { ...parametros, asignacionFamiliar: null };
         const { templates } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hpCargas, generalValues, afpInstitution, saludInstitution, {}, sinTabla);
         expect(templates.find(t => t.sysConcept.remunerationBook.code === '2311')).toBeUndefined();
+    });
+});
+
+// ─── Fase 1 Previred: días, tipo de trabajador y aportes del empleador ───────
+
+describe('diasContratadosEnPeriodo (mes comercial de 30 días)', () => {
+    test('contrato vigente todo el mes → 30', () => {
+        expect(diasContratadosEnPeriodo('2020-01-01', null, 2026, 11)).toBe(30);
+    });
+    test('ingreso el día 15 → 16 días', () => {
+        expect(diasContratadosEnPeriodo('2026-11-15', null, 2026, 11)).toBe(16);
+    });
+    test('finiquito el día 10 → 10 días', () => {
+        expect(diasContratadosEnPeriodo('2020-01-01', '2026-11-10', 2026, 11)).toBe(10);
+    });
+    test('término el último día de febrero cuenta el mes completo', () => {
+        expect(diasContratadosEnPeriodo('2020-01-01', '2026-02-28', 2026, 2)).toBe(30);
+    });
+    test('ingreso posterior al período → 0', () => {
+        expect(diasContratadosEnPeriodo('2026-12-01', null, 2026, 11)).toBe(0);
+    });
+    test('ingreso el 5 y término el 20 → 16 días', () => {
+        expect(diasContratadosEnPeriodo('2026-11-05', '2026-11-20', 2026, 11)).toBe(16);
+    });
+});
+
+describe('calcularLiquidacion — mes incompleto y días trabajados', () => {
+    const sueldo = { sueldo_base: 600000, tipo_contrato: 'indefinido', fecha_inicio: '2026-11-16' };
+    const colacion = pt(7, 2, '2301', { amount: 60000 });
+
+    test('haberes fijos proporcionales a los días de contrato', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, colacion, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, { diasContratados: 15 }, parametros);
+        expect(monto(templates, '2101')).toBe(300000);
+        expect(monto(templates, '2301')).toBe(30000);
+        expect(resumen.rentaImponible).toBe(300000);
+        expect(resumen.diasTrabajados).toBe(15);
+    });
+
+    test('inasistencias se valorizan sobre el sueldo mensual', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, { diasContratados: 15, diasAusencia: 1 }, parametros);
+        expect(resumen.descuentoAusencia).toBe(20000);
+        expect(resumen.diasTrabajados).toBe(14);
+    });
+
+    test('asignación familiar proporcional con menos de 25 días trabajados', () => {
+        const hp = { ...healthPension, family_allowance_section: 'tramo_a', cargas_simples: 2 };
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hp, generalValues, afpInstitution, saludInstitution, { diasContratados: 15 }, parametros);
+        expect(monto(templates, '2311')).toBe(Math.round(22601 * 2 / 30 * 15));
+        expect(resumen.asignacionFamiliar.proporcional).toBe(true);
+    });
+
+    test('con licencia médica la asignación familiar va completa', () => {
+        const hp = { ...healthPension, family_allowance_section: 'tramo_a', cargas_simples: 2 };
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], { ...sueldo, fecha_inicio: '2020-01-01' }, hp, generalValues, afpInstitution, saludInstitution, { diasLicencia: 10, diasLicenciaSinGoce: 7 }, parametros);
+        expect(monto(templates, '2311')).toBe(22601 * 2);
+    });
+});
+
+describe('calcularLiquidacion — tipo de trabajador (Tabla 5 Previred)', () => {
+    const sueldo = { sueldo_base: 1000000, tipo_contrato: 'indefinido', fecha_inicio: '2024-01-01' };
+    const gv = { ...generalValues, seguro_invalidez_sobrevivencia: 1.79, expectativa_vida: 0.71, rentabilidad_protegida: 0.9 };
+    const calc = (hp, contrato = sueldo) =>
+        calcularLiquidacion([sueldoPT, ...legales], contrato, { ...healthPension, ...hp }, gv, afpInstitution, saludInstitution, {}, parametros);
+
+    test('activo: cotiza AFP y cesantía; empleador paga SIS, Expectativa de Vida y Rentabilidad Protegida', () => {
+        const { templates, resumen } = calc({ tipo_trabajador: 0 });
+        expect(monto(templates, '3141')).toBe(Math.round(1000000 * 0.1145));
+        expect(monto(templates, '3151')).toBe(6000);
+        expect(resumen.aportesEmpleador).toMatchObject({ sis: 17900, expectativaVida: 7100, rentabilidadProtegida: 9000, cesantia: 24000 });
+        expect(resumen.regimen).toBe('AFP');
+    });
+
+    test('pensionado que no cotiza: sin AFP, sin SIS, sin cesantía', () => {
+        const { templates, resumen } = calc({ tipo_trabajador: 2 });
+        expect(monto(templates, '3141')).toBeNull();
+        expect(monto(templates, '3151')).toBeNull();
+        expect(resumen.aportesEmpleador).toMatchObject({ sis: 0, expectativaVida: 0, rentabilidadProtegida: 0, cesantia: 0 });
+    });
+
+    test('pensionado que cotiza: AFP sí, cesantía no, sin SIS', () => {
+        const { templates, resumen } = calc({ tipo_trabajador: 1 });
+        expect(monto(templates, '3141')).toBe(Math.round(1000000 * 0.1145));
+        expect(monto(templates, '3151')).toBeNull();
+        expect(resumen.aportesEmpleador.sis).toBe(0);
+    });
+
+    test('pensionado por invalidez parcial: Rentabilidad Protegida sí, SIS y Expectativa no', () => {
+        const { resumen } = calc({ tipo_trabajador: 9 });
+        expect(resumen.aportesEmpleador).toMatchObject({ sis: 0, expectativaVida: 0, rentabilidadProtegida: 9000 });
+    });
+
+    test('exento (tipo 8): régimen SIP, sin AFP', () => {
+        const { templates, resumen } = calc({ tipo_trabajador: 8 });
+        expect(resumen.regimen).toBe('SIP');
+        expect(monto(templates, '3141')).toBeNull();
+    });
+
+    test('contrato sin seguro de cesantía: sin aportes AFC', () => {
+        const { templates, resumen } = calc({ tipo_trabajador: 0 }, { ...sueldo, seguro_cesantia: 'false' });
+        expect(monto(templates, '3151')).toBeNull();
+        expect(resumen.aportesEmpleador.cesantia).toBe(0);
+    });
+
+    test('tasa del período sin informar queda registrada como faltante', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, { ...gv, expectativa_vida: null }, afpInstitution, saludInstitution, {}, parametros);
+        expect(resumen.aportesEmpleador.expectativaVida).toBe(0);
+        expect(resumen.aportesEmpleador.faltantes).toContain('expectativa_vida');
+    });
+});
+
+describe('calcularLiquidacion — empleador (accidentes y CCAF)', () => {
+    const sueldo = { sueldo_base: 1000000, tipo_contrato: 'indefinido', fecha_inicio: '2024-01-01' };
+    const gv = { ...generalValues, pct_ccaf_salud: 4.2 };
+
+    test('accidentes del trabajo con la tasa de la empresa', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, gv, afpInstitution, saludInstitution, { empresa: { tasaAccidentes: 1.27 } }, parametros);
+        expect(resumen.aportesEmpleador.accidentesTrabajo).toBe(12700);
+    });
+
+    test('Fonasa con empresa en CCAF: el 7% se reparte entre CCAF y Fonasa', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, gv, afpInstitution, saludInstitution, { empresa: { tieneCcaf: true } }, parametros);
+        expect(resumen.salud).toMatchObject({ institucion: 'fonasa', total: 70000, ccaf: 42000, fonasa: 28000 });
+    });
+
+    test('Fonasa sin CCAF: todo a Fonasa', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, gv, afpInstitution, saludInstitution, {}, parametros);
+        expect(resumen.salud).toMatchObject({ fonasa: 70000, ccaf: 0 });
+    });
+
+    test('Isapre: separa cotización obligatoria y adicional', () => {
+        const isapre = { id: 13, name: 'ISAPRE Colmena', value: 0, equivalencia_previred: '04' };
+        const hp = { ...healthPension, money: 'uf', uf: '3' };
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hp, gv, afpInstitution, isapre, {}, parametros);
+        expect(resumen.salud).toMatchObject({ institucion: 'isapre', total: 117000, obligatoria: 70000, adicional: 47000 });
     });
 });

@@ -23,6 +23,9 @@ const SCRAPE_FIELDS = {
   tope_imponible_seguro_cesantia: 'Tope Imponible Cesantía (UF)',
   tope_imponible_sistema_antiguo: 'Tope Imponible Sistema Antiguo (UF)',
   seguro_invalidez_sobrevivencia: 'Seguro de Invalidez y Sobrevivencia (%)',
+  expectativa_vida:               'Expectativa de Vida (%)',
+  rentabilidad_protegida:         'Rentabilidad Protegida (%)',
+  pct_ccaf_salud:                 'Distribución 7% salud: CCAF (%)',
 };
 
 /**
@@ -37,6 +40,12 @@ const resolvePeriodo = async (db, source = {}) => {
   }
   const proceso = await getCurrentProceso(db);
   return { year: proceso.year, month: proceso.month };
+};
+
+/** Porcentaje con coma o punto decimal: "1,79%" → 1.79 · "0.90%" → 0.9 · "4,2% R.I." → 4.2 */
+const porcentaje = (texto) => {
+  const m = String(texto).match(/(\d+(?:[.,]\d+)?)\s*%/);
+  return m ? parseFloat(m[1].replace(',', '.')) : NaN;
 };
 
 const pesos = (texto) => parseInt(String(texto).replace(/[^0-9]/g, ''), 10);
@@ -139,7 +148,18 @@ const parsePrevired = (html) => {
       }
       // "Seguro de Invalidez y Sobrevivencia (SIS) (*)" → "1,79%"
       if (indicatorName.includes('Seguro de Invalidez y Sobrevivencia')) {
-        setIfValid('seguro_invalidez_sobrevivencia', formatCurrencyToNumber(indicatorValue));
+        setIfValid('seguro_invalidez_sobrevivencia', porcentaje(indicatorValue));
+      }
+      // Tabla "SEGURO SOCIAL" (aportes del empleador, Ley 21.735): "Expectativa de Vida" → "0.71%"
+      if (/^Expectativa de Vida/i.test(indicatorName)) {
+        setIfValid('expectativa_vida', porcentaje(indicatorValue));
+      }
+      if (/^Rentabilidad Protegida/i.test(indicatorName)) {
+        setIfValid('rentabilidad_protegida', porcentaje(indicatorValue));
+      }
+      // Tabla "DISTRIBUCIÓN DEL 7% SALUD, PARA EMPLEADORES AFILIADO A CCAF": "CCAF" → "4,2% R.I."
+      if (header.includes('DISTRIBUCI') && /^CCAF$/i.test(indicatorName)) {
+        setIfValid('pct_ccaf_salud', porcentaje(indicatorValue));
       }
     });
   });

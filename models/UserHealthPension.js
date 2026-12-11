@@ -51,6 +51,7 @@ class UserHealthPension extends BaseModel {
         isapre_health: { type: ['integer', 'null'] },
         money: { type: 'string', maxLength: 45 },
         uf: { type: 'number' },
+        tipo_trabajador: { type: 'integer', enum: [0, 1, 2, 3, 8, 9] },
         cargas_simples: { type: 'integer', minimum: 0 },
         cargas_maternales: { type: 'integer', minimum: 0 },
         cargas_invalidez: { type: 'integer', minimum: 0 },

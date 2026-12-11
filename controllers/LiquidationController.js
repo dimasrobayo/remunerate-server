@@ -3,7 +3,7 @@ const UserPersonalInfo  = require('../models/UserPersonalInfo');
 const ContractsEmployee = require('../models/ContractsEmployee');
 const { getGeneralValues, nombrePeriodo } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
-const { calcularLiquidacion: calcularMotor, totalCargas } = require('../utils/calculateEngine');
+const { calcularLiquidacion: calcularMotor, totalCargas, diasContratadosEnPeriodo } = require('../utils/calculateEngine');
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 
 /**
@@ -162,6 +162,22 @@ const calculate = async (req, res) => {
             diasLicenciaSinGoce += Math.max(0, diasEnMes - diasConGoce);
         }
 
+        // Empleador del contrato: CCAF (reparto del 7% de salud) y tasa de accidentes del trabajo
+        const empresa = contract.company_id
+            ? await req.db('sys_companies').where('id', contract.company_id).first()
+            : null;
+
+        // Días de contrato en el período: ingreso o finiquito dentro del mes
+        const finiquito = await req.db('user_finiquitos')
+            .where('user_personal_info_id', parseInt(userId))
+            .whereNull('deleted_at')
+            .where('fecha_termino', '>=', periodoInicio.toISOString().slice(0, 10))
+            .orderBy('fecha_termino', 'asc')
+            .first();
+        const diasContratados = diasContratadosEnPeriodo(
+            contract.fecha_inicio, finiquito?.fecha_termino, parseInt(year), parseInt(month)
+        );
+
         // Las novedades entran al motor: horas extra suman y días no trabajados restan
         // a la base imponible, antes de calcular AFP, salud, cesantía e impuesto.
         const { templates: calculatedTemplates, resumen } = calcularMotor(
@@ -171,7 +187,13 @@ const calculate = async (req, res) => {
             generalValues,
             afpInstitution,
             saludInstitution,
-            { montoHorasExtra, diasAusencia, diasLicenciaSinGoce, minutosAtraso },
+            {
+                diasContratados, montoHorasExtra, diasAusencia, diasLicencia, diasLicenciaSinGoce, minutosAtraso,
+                empresa: empresa && {
+                    tieneCcaf:      !!empresa.sys_institutions_id_ccaf,
+                    tasaAccidentes: parseFloat(empresa.cotizacion_mutual) || 0,
+                },
+            },
             parametros
         );
 
