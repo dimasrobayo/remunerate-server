@@ -145,102 +145,6 @@ const generateLRE = async (req, res) => {
 };
 
 /**
- * Genera el archivo de pago Previred (AFC/AFP/Salud).
- * Formato texto delimitado por punto y coma compatible con carga masiva Previred.
- */
-const generatePrevired = async (req, res) => {
-    try {
-        const { year, month } = req.query;
-
-        if (!year || !month) {
-            return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
-        }
-
-        const liquidaciones = await req.db('monthly_payrolls').where({ year, month });
-
-        if (liquidaciones.length === 0) {
-            return res.status(404).json({ success: false, message: 'No hay liquidaciones para el período indicado.' });
-        }
-
-        // Formato Previred: columnas requeridas por la plataforma
-        const HEADER = [
-            'RUT_TRABAJADOR',
-            'DV',
-            'APELLIDO_PATERNO',
-            'APELLIDO_MATERNO',
-            'NOMBRES',
-            'REM_IMPONIBLE_AFP',
-            'COTIZACION_AFP',
-            'AFP_CODIGO',
-            'REM_IMPONIBLE_SALUD',
-            'COTIZACION_SALUD',
-            'ISAPRE_FONASA_CODIGO',
-            'REM_IMPONIBLE_CESANTIA',
-            'COTIZACION_CESANTIA_TRABAJADOR',
-            'COTIZACION_CESANTIA_EMPLEADOR',
-            'IMPUESTO_UNICO',
-            'TOTAL_HABERES',
-            'TOTAL_DESCUENTOS',
-            'LIQUIDO',
-        ].join(';');
-
-        const rows = [HEADER];
-
-        for (const liq of liquidaciones) {
-            const employee  = liq.employee_data       ? JSON.parse(liq.employee_data)       : {};
-            const templates = liq.payroll_template    ? JSON.parse(liq.payroll_template)    : [];
-            const details   = liq.calculation_details ? JSON.parse(liq.calculation_details) : {};
-            const contract  = details.contract || {};
-            const afp       = details.afpInstitution  || {};
-            const salud     = details.saludInstitution || {};
-
-            const getAmount = (code) => {
-                const pt = templates.find(t => t.sysConcept?.remunerationBook?.code === code);
-                return pt?.amount || 0;
-            };
-
-            const rut = (employee.document_number || '').replace(/\./g, '').replace('-', '.');
-            const [rutNum, rutDV] = rut.includes('.') ? rut.split('.') : [rut.slice(0, -1), rut.slice(-1)];
-
-            const sueldoBase        = contract.sueldo_base || 0;
-            const cesantiaEmpleador = Math.round(sueldoBase * 0.024);
-
-            const row = [
-                rutNum || '',
-                rutDV  || '',
-                employee.lastname        || '',
-                employee.mother_lastname || '',
-                employee.name            || '',
-                sueldoBase,
-                getAmount('3141'),
-                afp.equivalencia_previred  || '',
-                sueldoBase,
-                getAmount('3143'),
-                salud.equivalencia_previred || '',
-                sueldoBase,
-                getAmount('3151'),
-                cesantiaEmpleador,
-                getAmount('3161'),
-                liq.total_haberes    || 0,
-                liq.total_descuentos || 0,
-                liq.liquido_a_pagar  || 0,
-            ].join(';');
-
-            rows.push(row);
-        }
-
-        const content = rows.join('\n');
-        const filename = `Previred_${year}_${String(month).padStart(2, '0')}.csv`;
-        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        return res.send('\uFEFF' + content);
-
-    } catch (error) {
-        return res.status(500).json({ success: false, message: 'Error al generar Previred.', error: error.message });
-    }
-};
-
-/**
  * Vista previa JSON del LRE para mostrar en el frontend.
  */
 const previewLRE = async (req, res) => {
@@ -301,4 +205,4 @@ const previewLRE = async (req, res) => {
     }
 };
 
-module.exports = { generateLRE, generatePrevired, previewLRE };
+module.exports = { generateLRE, previewLRE };
