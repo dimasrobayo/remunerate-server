@@ -173,6 +173,29 @@ describe('parsePrevired', () => {
         });
     });
 
+    test('lee la tabla de asignación familiar', () => {
+        const conAsignacion = html + `
+        <table>
+            <tr><td rowspan="2"><strong>TRAMO</strong></td><td colspan="2"><strong>ASIGNACIÓN FAMILIAR</strong></td></tr>
+            <tr><td><strong>MONTO</strong></td><td><strong>REQUISITO DE RENTA</strong></td></tr>
+            <tr><td>1 (A)</td><td><strong>$ 22.601</strong></td><td><strong>Renta &lt; ó = $ 649.039</strong></td></tr>
+            <tr><td>2 (B)</td><td><strong>$ 13.870</strong></td><td><strong>Renta &gt; $ 649.039 &lt; = $ 947.990</strong></td></tr>
+            <tr><td>3 (C)</td><td><strong>$ 4.382</strong></td><td><strong>Renta &gt; $ 947.990 &lt; = $ 1.478.539</strong></td></tr>
+            <tr><td>4 (D)</td><td><strong>&#8211;</strong></td><td><strong>Renta &gt; $ 1.478.539</strong></td></tr>
+        </table>`;
+        const { asignacionFamiliar } = parsePrevired(conAsignacion);
+        expect(asignacionFamiliar).toEqual({
+            A: { monto: 22601, desde: 0,       hasta: 649039 },
+            B: { monto: 13870, desde: 649039,  hasta: 947990 },
+            C: { monto: 4382,  desde: 947990,  hasta: 1478539 },
+            D: { monto: 0,     desde: 1478539, hasta: null },
+        });
+    });
+
+    test('sin tabla de asignación familiar retorna null', () => {
+        expect(parsePrevired(html).asignacionFamiliar).toBeNull();
+    });
+
     test('sin texto de período retorna periodo null', () => {
         const { periodo } = parsePrevired('<table><tr><td>Otra cosa</td><td>1</td></tr></table>');
         expect(periodo).toBeNull();

@@ -7,6 +7,7 @@ const ContractsEmployee = require('../models/ContractsEmployee');
 const { getCurrentProceso, getGeneralValues } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
 const { calculatePayroll } = require('../utils/calculateEngine');
+const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 
 class PayrollTemplateController {
 
@@ -59,6 +60,15 @@ class PayrollTemplateController {
       // Cargar GeneralValues, AFP e ISAPRE para calcular montos
       const proceso = await getCurrentProceso(req.db);
       const generalValues = await getGeneralValues(req.db, proceso.year, proceso.month);
+      let parametros;
+      try {
+        parametros = await getParametrosLegales(proceso.year, proceso.month);
+      } catch (error) {
+        if (error instanceof ParametrosLegalesError) {
+          return res.status(422).json({ success: false, message: error.message });
+        }
+        throw error;
+      }
 
       const [afpInstitution, saludInstitution] = await Promise.all([
         payrollTemplate.healthPension?.afp_box
@@ -70,14 +80,18 @@ class PayrollTemplateController {
       ]);
 
       // Calcular todos los montos con el motor
+      // Las líneas automáticas (ej. asignación familiar sin concepto en la plantilla)
+      // solo existen en la liquidación, no en la plantilla editable.
       const calculatedTemplates = calculatePayroll(
         payrollTemplate.payrollTemplates || [],
         contract,
         payrollTemplate.healthPension,
         generalValues,
         afpInstitution,
-        saludInstitution
-      );
+        saludInstitution,
+        {},
+        parametros
+      ).filter(pt => !pt.automatico);
 
       return res.status(200).json({
         success: true,

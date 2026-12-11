@@ -3,7 +3,8 @@ const UserPersonalInfo  = require('../models/UserPersonalInfo');
 const ContractsEmployee = require('../models/ContractsEmployee');
 const { getGeneralValues, nombrePeriodo } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
-const { calculatePayroll } = require('../utils/calculateEngine');
+const { calcularLiquidacion: calcularMotor, totalCargas } = require('../utils/calculateEngine');
+const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 
 /**
  * Calcula la liquidación de un empleado para un período (year/month)
@@ -63,6 +64,23 @@ const calculate = async (req, res) => {
             });
         }
 
+        let parametros;
+        try {
+            parametros = await getParametrosLegales(parseInt(year), parseInt(month));
+        } catch (error) {
+            if (error instanceof ParametrosLegalesError) {
+                return res.status(422).json({ success: false, message: error.message });
+            }
+            throw error;
+        }
+
+        if (totalCargas(employee.healthPension) > 0 && !parametros.asignacionFamiliar) {
+            return res.status(422).json({
+                success: false,
+                message: `${employee.name} ${employee.lastname} tiene cargas familiares, pero no hay montos de asignación familiar vigentes para ${nombrePeriodo(parseInt(year), parseInt(month))}. Tráigalos desde Previred en Mes de proceso.`
+            });
+        }
+
         const [afpInstitution, saludInstitution] = await Promise.all([
             employee.healthPension?.afp_box
                 ? Institutions.query().findById(employee.healthPension.afp_box)
@@ -71,32 +89,6 @@ const calculate = async (req, res) => {
                 ? Institutions.query().findById(employee.healthPension.isapre_health)
                 : Promise.resolve(null),
         ]);
-
-        const calculatedTemplates = calculatePayroll(
-            employee.payrollTemplates || [],
-            contract,
-            employee.healthPension,
-            generalValues,
-            afpInstitution,
-            saludInstitution
-        );
-
-        // Totales por categoría — usa payroll_templates_type como fuente de verdad
-        // 1=Haberes Afectos, 2=Haberes Exentos, 3=Descuentos Legales, 4=Otros Descuentos
-        const totalHaberesImponibles = calculatedTemplates
-            .filter(pt => pt.payroll_templates_type === 1)
-            .reduce((s, pt) => s + (pt.amount || 0), 0);
-        const totalHaberesExentos = calculatedTemplates
-            .filter(pt => pt.payroll_templates_type === 2)
-            .reduce((s, pt) => s + (pt.amount || 0), 0);
-        const totalDescuentosLegal = calculatedTemplates
-            .filter(pt => pt.payroll_templates_type === 3)
-            .reduce((s, pt) => s + (pt.amount || 0), 0);
-        const totalOtrosDescuentos = calculatedTemplates
-            .filter(pt => pt.payroll_templates_type === 4)
-            .reduce((s, pt) => s + (pt.amount || 0), 0);
-        const totalHaberes   = totalHaberesImponibles + totalHaberesExentos;
-        const totalDescuentos = totalDescuentosLegal + totalOtrosDescuentos;
 
         // Descuento automático de préstamos activos
         const prestamosActivos = await req.db('user_prestamos')
@@ -114,7 +106,7 @@ const calculate = async (req, res) => {
             .whereNull('deleted_at');
         const montoHorasExtra = horasExtra.reduce((sum, h) => sum + parseFloat(h.monto || 0), 0);
 
-        // Ausencias injustificadas del período (descuento proporcional)
+        // Ausencias injustificadas del período
         const ausencias = await req.db('user_asistencia')
             .where('user_personal_info_id', parseInt(userId))
             .where('year',  parseInt(year))
@@ -122,10 +114,9 @@ const calculate = async (req, res) => {
             .where('tipo', 'ausencia')
             .where('con_justificacion', 0)
             .whereNull('deleted_at');
-        const diasAusencia      = ausencias.reduce((s, a) => s + parseFloat(a.dias || 0), 0);
-        const descuentoAusencia = Math.round((diasAusencia / 30) * totalHaberesImponibles);
+        const diasAusencia = ausencias.reduce((s, a) => s + parseFloat(a.dias || 0), 0);
 
-        // Atrasos injustificados del período (descuento proporcional por minutos)
+        // Atrasos injustificados del período
         const atrasos = await req.db('user_asistencia')
             .where('user_personal_info_id', parseInt(userId))
             .where('year',  parseInt(year))
@@ -133,11 +124,7 @@ const calculate = async (req, res) => {
             .where('tipo', 'atraso')
             .where('con_justificacion', 0)
             .whereNull('deleted_at');
-        const minutosAtraso      = atrasos.reduce((s, a) => s + parseInt(a.minutos_atraso || 0), 0);
-        // 1 día laboral = 8 horas = 480 minutos
-        const descuentoAtraso    = Math.round((minutosAtraso / 480) * (totalHaberesImponibles / 30));
-
-        const descuentoAsistencia = descuentoAusencia + descuentoAtraso;
+        const minutosAtraso = atrasos.reduce((s, a) => s + parseInt(a.minutos_atraso || 0), 0);
 
         // Licencias médicas autorizadas/pagadas que se solapan con el período
         const periodoInicio = new Date(parseInt(year), parseInt(month) - 1, 1);
@@ -153,8 +140,8 @@ const calculate = async (req, res) => {
         // Tipos con goce parcial (3 días cargo empleador): 1, 2, 3, 8, 10, 11
         const TIPOS_CON_GOCE = [1, 2, 3, 8, 10, 11];
 
-        let diasLicencia       = 0;
-        let descuentoLicencias = 0;
+        let diasLicencia        = 0;
+        let diasLicenciaSinGoce = 0;
 
         for (const lic of licencias) {
             const licInicio = new Date(lic.fecha_inicio);
@@ -170,11 +157,43 @@ const calculate = async (req, res) => {
             const diasConGoce = TIPOS_CON_GOCE.includes(parseInt(lic.tipo_licencia))
                 ? Math.min(parseInt(lic.dias_con_goce) || 3, diasEnMes)
                 : 0;
-            const diasSinGoce = Math.max(0, diasEnMes - diasConGoce);
 
-            diasLicencia       += diasEnMes;
-            descuentoLicencias += Math.round((diasSinGoce / 30) * totalHaberesImponibles);
+            diasLicencia        += diasEnMes;
+            diasLicenciaSinGoce += Math.max(0, diasEnMes - diasConGoce);
         }
+
+        // Las novedades entran al motor: horas extra suman y días no trabajados restan
+        // a la base imponible, antes de calcular AFP, salud, cesantía e impuesto.
+        const { templates: calculatedTemplates, resumen } = calcularMotor(
+            employee.payrollTemplates || [],
+            contract,
+            employee.healthPension,
+            generalValues,
+            afpInstitution,
+            saludInstitution,
+            { montoHorasExtra, diasAusencia, diasLicenciaSinGoce, minutosAtraso },
+            parametros
+        );
+
+        const descuentoLicencias  = resumen.descuentoLicencias;
+        const descuentoAsistencia = resumen.descuentoAusencia + resumen.descuentoAtraso;
+
+        // Totales por categoría — usa payroll_templates_type como fuente de verdad
+        // 1=Haberes Afectos, 2=Haberes Exentos, 3=Descuentos Legales, 4=Otros Descuentos
+        const totalHaberesImponibles = calculatedTemplates
+            .filter(pt => pt.payroll_templates_type === 1)
+            .reduce((s, pt) => s + (pt.amount || 0), 0);
+        const totalHaberesExentos = calculatedTemplates
+            .filter(pt => pt.payroll_templates_type === 2)
+            .reduce((s, pt) => s + (pt.amount || 0), 0);
+        const totalDescuentosLegal = calculatedTemplates
+            .filter(pt => pt.payroll_templates_type === 3)
+            .reduce((s, pt) => s + (pt.amount || 0), 0);
+        const totalOtrosDescuentos = calculatedTemplates
+            .filter(pt => pt.payroll_templates_type === 4)
+            .reduce((s, pt) => s + (pt.amount || 0), 0);
+        const totalHaberes   = totalHaberesImponibles + totalHaberesExentos;
+        const totalDescuentos = totalDescuentosLegal + totalOtrosDescuentos;
 
         const liquidoAPagar = totalHaberes + montoHorasExtra - totalDescuentos - descuentoPrestamos - descuentoLicencias - descuentoAsistencia;
 
@@ -200,7 +219,7 @@ const calculate = async (req, res) => {
             employee_data:             JSON.stringify(employeeData),
             payroll_template:          JSON.stringify(calculatedTemplates),
             economic_variables:        JSON.stringify(generalValues),
-            calculation_details:       JSON.stringify({ afpInstitution, saludInstitution, contract }),
+            calculation_details:       JSON.stringify({ afpInstitution, saludInstitution, contract, resumen }),
             total_haberes_imponibles:  totalHaberesImponibles,
             total_haberes_exentos:     totalHaberesExentos,
             total_descuentos_legal:    totalDescuentosLegal,

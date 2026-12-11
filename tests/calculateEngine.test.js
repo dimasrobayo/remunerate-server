@@ -1,4 +1,4 @@
-const { calculatePayroll, evalFormula } = require('../utils/calculateEngine');
+const { calculatePayroll, calcularLiquidacion, calcularImpuestoUnico, evalFormula } = require('../utils/calculateEngine');
 
 // ─── Fixtures reutilizables ───────────────────────────────────────────────────
 
@@ -16,6 +16,39 @@ const generalValues = {
 const healthPension = { afp_box: 1, isapre_health: 2, afp_pct: 11.45, isapre_pct: 7 };
 const afpInstitution   = { id: 1, name: 'AFP Habitat', value: 11.45 };
 const saludInstitution = { id: 2, name: 'Fonasa',      value: 7 };
+
+// Parámetros legales vigentes (en producción vienen de la BD central, ver utils/parametrosLegales.js)
+const TRAMOS = [
+    { tramo: 1, desde: 0,     hasta: 13.5,     tasa: 0,     rebaja: 0     },
+    { tramo: 2, desde: 13.5,  hasta: 30,       tasa: 0.04,  rebaja: 0.54  },
+    { tramo: 3, desde: 30,    hasta: 50,       tasa: 0.08,  rebaja: 1.74  },
+    { tramo: 4, desde: 50,    hasta: 70,       tasa: 0.135, rebaja: 4.49  },
+    { tramo: 5, desde: 70,    hasta: 90,       tasa: 0.23,  rebaja: 11.14 },
+    { tramo: 6, desde: 90,    hasta: 120,      tasa: 0.304, rebaja: 17.8  },
+    { tramo: 7, desde: 120,   hasta: 310,      tasa: 0.35,  rebaja: 23.32 },
+    { tramo: 8, desde: 310,   hasta: Infinity, tasa: 0.40,  rebaja: 38.82 },
+];
+const parametros = {
+    fecha: '2026-12-01',
+    valores: {
+        pct_salud_legal:                    7,
+        pct_cesantia_trabajador_indefinido: 0.6,
+        pct_cesantia_trabajador_plazo_fijo: 0,
+        pct_cesantia_trabajador_11_anios:   0,
+        pct_cesantia_empleador_indefinido:  2.4,
+        pct_cesantia_empleador_plazo_fijo:  3,
+        pct_cesantia_empleador_11_anios:    0.8,
+        anios_cesantia_reducida:            11,
+    },
+    impuestoUnico: TRAMOS,
+    asignacionFamiliar: {
+        A: { monto: 22601, desde: 0,       hasta: 649039  },
+        B: { monto: 13870, desde: 649039,  hasta: 947990  },
+        C: { monto: 4382,  desde: 947990,  hasta: 1478539 },
+        D: { monto: 0,     desde: 1478539, hasta: null    },
+    },
+    vigencias: {},
+};
 
 // Helper para construir un concepto de plantilla
 const makePT = (overrides) => ({
@@ -69,7 +102,7 @@ describe('calculatePayroll — haberes', () => {
         const templates = [
             makePT({ sysConcept: { name: 'Sueldo Base', formula: null, value_contract: 1, remunerationBook: { code: '2101' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         expect(result[0].amount).toBe(1000000);
     });
 
@@ -79,7 +112,7 @@ describe('calculatePayroll — haberes', () => {
             makePT({ sysConcept: { name: 'Sueldo Base', formula: null, value_contract: 1, remunerationBook: { code: '2101' } } }),
             makePT({ id: 2, sysConcept: { name: 'Gratificación', formula: 'min($sueldoBase / 4.75, $ingresoMini / 4.75)', value_contract: null, remunerationBook: { code: '2106' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const grat = result.find(r => r.sysConcept.name === 'Gratificación');
         expect(grat.amount).toBe(Math.round(500000 / 4.75)); // limitado por ingresoMini
     });
@@ -88,12 +121,12 @@ describe('calculatePayroll — haberes', () => {
         const templates = [
             makePT({ id: 1, payroll_templates_type: 2, amount: 160000, sysConcept: { name: 'Colación', formula: null, value_contract: null, remunerationBook: { code: '2301' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         expect(result[0].amount).toBe(160000);
     });
 
     test('plantilla vacía retorna array vacío', () => {
-        const result = calculatePayroll([], contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll([], contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         expect(result).toEqual([]);
     });
 });
@@ -110,7 +143,7 @@ describe('calculatePayroll — descuentos legales', () => {
             ...baseTemplates,
             makePT({ id: 2, payroll_templates_type: 3, sysConcept: { name: 'AFP', formula: null, value_contract: null, remunerationBook: { code: '3141' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const afp = result.find(r => r.sysConcept.remunerationBook.code === '3141');
         expect(afp.amount).toBe(Math.round(1000000 * 0.1145));
     });
@@ -122,7 +155,7 @@ describe('calculatePayroll — descuentos legales', () => {
             makePT({ sysConcept: { name: 'Sueldo Base', formula: null, value_contract: 1, remunerationBook: { code: '2101' } } }),
             makePT({ id: 2, payroll_templates_type: 3, sysConcept: { name: 'AFP', formula: null, value_contract: null, remunerationBook: { code: '3141' } } }),
         ];
-        const result = calculatePayroll(templates, contratoAlto, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contratoAlto, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const afp = result.find(r => r.sysConcept.remunerationBook.code === '3141');
         expect(afp.amount).toBe(Math.round(topeAfpPesos * 0.1145));
     });
@@ -132,7 +165,7 @@ describe('calculatePayroll — descuentos legales', () => {
             ...baseTemplates,
             makePT({ id: 2, payroll_templates_type: 3, sysConcept: { name: 'Salud', formula: null, value_contract: null, remunerationBook: { code: '3143' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const salud = result.find(r => r.sysConcept.remunerationBook.code === '3143');
         expect(salud.amount).toBe(Math.round(1000000 * 0.07));
     });
@@ -142,7 +175,7 @@ describe('calculatePayroll — descuentos legales', () => {
             ...baseTemplates,
             makePT({ id: 2, payroll_templates_type: 3, sysConcept: { name: 'Cesantía', formula: null, value_contract: null, remunerationBook: { code: '3151' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const ces = result.find(r => r.sysConcept.remunerationBook.code === '3151');
         expect(ces.amount).toBe(Math.round(1000000 * 0.006));
     });
@@ -155,7 +188,7 @@ describe('calculatePayroll — descuentos legales', () => {
             makePT({ id: 3, payroll_templates_type: 3, sysConcept: { name: 'Salud', formula: null, value_contract: null, remunerationBook: { code: '3143' } } }),
             makePT({ id: 4, payroll_templates_type: 3, sysConcept: { name: 'Impuesto', formula: null, value_contract: null, remunerationBook: { code: '3161' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const imp = result.find(r => r.sysConcept.remunerationBook.code === '3161');
         expect(imp.amount).toBeNull();
     });
@@ -168,7 +201,7 @@ describe('calculatePayroll — descuentos legales', () => {
             makePT({ id: 3, payroll_templates_type: 3, sysConcept: { name: 'Salud', formula: null, value_contract: null, remunerationBook: { code: '3143' } } }),
             makePT({ id: 4, payroll_templates_type: 3, sysConcept: { name: 'Impuesto', formula: null, value_contract: null, remunerationBook: { code: '3161' } } }),
         ];
-        const result = calculatePayroll(templates, contratoAlto, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contratoAlto, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         const imp = result.find(r => r.sysConcept.remunerationBook.code === '3161');
         expect(imp.amount).toBeGreaterThan(0);
     });
@@ -181,7 +214,7 @@ describe('calculatePayroll — otros descuentos', () => {
         const templates = [
             makePT({ id: 1, payroll_templates_type: 4, amount: 150000, sysConcept: { name: 'Préstamo', formula: null, value_contract: null, remunerationBook: { code: '3185' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         expect(result[0].amount).toBe(150000);
     });
 
@@ -189,7 +222,7 @@ describe('calculatePayroll — otros descuentos', () => {
         const templates = [
             makePT({ id: 1, payroll_templates_type: 4, amount: null, sysConcept: { name: 'Préstamo', formula: null, value_contract: null, remunerationBook: { code: '3185' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         // Sin monto y sin fórmula y no es código legal → amount null
         expect(result[0].amount).toBeNull();
     });
@@ -204,7 +237,7 @@ describe('calculatePayroll — datos faltantes', () => {
         const templates = [
             makePT({ sysConcept: { name: 'Sueldo Base', formula: null, value_contract: 1, remunerationBook: { code: '2101' } } }),
         ];
-        const result = calculatePayroll(templates, null, healthPension, generalValues, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, null, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
         expect(result[0].amount).toBeNull();
     });
 
@@ -212,7 +245,7 @@ describe('calculatePayroll — datos faltantes', () => {
         const templates = [
             makePT({ id: 2, payroll_templates_type: 3, sysConcept: { name: 'AFP', formula: null, value_contract: null, remunerationBook: { code: '3141' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, null, afpInstitution, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, null, afpInstitution, saludInstitution, {}, parametros);
         // tope AFP = 0, sueldoImponible = min(1000000, 0) = 0 → AFP = 0
         expect(result[0].amount).toBeNull();
     });
@@ -222,8 +255,203 @@ describe('calculatePayroll — datos faltantes', () => {
             makePT({ sysConcept: { name: 'Sueldo Base', formula: null, value_contract: 1, remunerationBook: { code: '2101' } } }),
             makePT({ id: 2, payroll_templates_type: 3, sysConcept: { name: 'AFP', formula: null, value_contract: null, remunerationBook: { code: '3141' } } }),
         ];
-        const result = calculatePayroll(templates, contract, healthPension, generalValues, null, saludInstitution);
+        const result = calculatePayroll(templates, contract, healthPension, generalValues, null, saludInstitution, {}, parametros);
         const afp = result.find(r => r.sysConcept.remunerationBook.code === '3141');
         expect(afp.amount).toBeNull();
+    });
+});
+
+// ─── evalFormula — evaluador seguro ──────────────────────────────────────────
+
+describe('evalFormula — evaluador seguro', () => {
+    test('$totalHabeExento no se confunde con $totalHabe', () => {
+        expect(evalFormula('$totalHabeExento * 2', { totalHabe: 1000, totalHabeExento: 50 })).toBe(100);
+    });
+
+    test('variables sin distinguir mayúsculas', () => {
+        expect(evalFormula('($SueldoBase * 10)/100', { sueldoBase: 1000000 })).toBe(100000);
+    });
+
+    test('menos unario y precedencia', () => {
+        expect(evalFormula('-2 + 3 * (4 - 1)', {})).toBe(7);
+    });
+
+    test('rechaza código arbitrario', () => {
+        expect(evalFormula('process.exit(1)', {})).toBeNull();
+        expect(evalFormula('this.constructor', {})).toBeNull();
+        expect(evalFormula('1; while(true){}', {})).toBeNull();
+    });
+
+    test('división por cero devuelve null', () => {
+        expect(evalFormula('$sueldoBase / 0', { sueldoBase: 100 })).toBeNull();
+    });
+});
+
+// ─── Impuesto único ──────────────────────────────────────────────────────────
+
+describe('calcularImpuestoUnico — tabla vigente', () => {
+    const utm = 68000;
+
+    test('tramo 35% llega hasta 310 UTM', () => {
+        expect(calcularImpuestoUnico(200 * utm, utm, TRAMOS)).toBe(Math.round((200 * 0.35 - 23.32) * utm));
+    });
+
+    test('sobre 310 UTM: 40% con rebaja 38,82', () => {
+        expect(calcularImpuestoUnico(400 * utm, utm, TRAMOS)).toBe(Math.round((400 * 0.40 - 38.82) * utm));
+    });
+
+    test('exento hasta 13,5 UTM', () => {
+        expect(calcularImpuestoUnico(13.5 * utm, utm, TRAMOS)).toBe(0);
+    });
+});
+
+// ─── calcularLiquidacion — reglas legales ───────────────────────────────────
+
+const pt = (id, type, code, extra = {}) => makePT({
+    id,
+    payroll_templates_type: type,
+    sysConcept: { name: code, formula: null, value_contract: null, remunerationBook: { code } },
+    ...extra,
+});
+const sueldoPT = makePT({ sysConcept: { name: 'Sueldo Base', formula: null, value_contract: 1, remunerationBook: { code: '2101' } } });
+const legales  = [pt(2, 3, '3141'), pt(3, 3, '3143'), pt(4, 3, '3151'), pt(5, 3, '3161')];
+const monto    = (templates, code) => templates.find(t => t.sysConcept.remunerationBook.code === code).amount;
+
+describe('calcularLiquidacion — reglas legales', () => {
+    const sueldo = { sueldo_base: 2000000, tipo_contrato: 'indefinido' };
+
+    test('base tributable rebaja AFP, salud y cesantía', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        const esperado = 2000000 - monto(templates, '3141') - monto(templates, '3143') - monto(templates, '3151');
+        expect(resumen.rentaTributable).toBe(esperado);
+        expect(monto(templates, '3161')).toBe(calcularImpuestoUnico(esperado, generalValues.value_utm, TRAMOS));
+    });
+
+    test('cesantía trabajador 0% en plazo fijo', () => {
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], { ...sueldo, tipo_contrato: 'plazo_fijo' }, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(monto(templates, '3151')).toBeNull();
+    });
+
+    test('Isapre: cobra plan en UF si supera el 7%', () => {
+        const isapre = { id: 13, name: 'ISAPRE Colmena', value: 0, equivalencia_previred: '04' };
+        const hp     = { ...healthPension, money: 'uf', uf: '5' };
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hp, generalValues, afpInstitution, isapre, {}, parametros);
+        expect(monto(templates, '3143')).toBe(5 * 39000); // 195.000 > 7% (140.000)
+    });
+
+    test('Isapre: el exceso sobre el 7% no rebaja impuesto', () => {
+        const isapre = { id: 13, name: 'ISAPRE Colmena', value: 0, equivalencia_previred: '04' };
+        const hp     = { ...healthPension, money: 'uf', uf: '5' };
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hp, generalValues, afpInstitution, isapre, {}, parametros);
+        expect(resumen.rentaTributable).toBe(2000000 - monto(templates, '3141') - 140000 - monto(templates, '3151'));
+    });
+
+    test('Isapre: mínimo legal 7% aunque el plan sea menor', () => {
+        const isapre = { id: 13, name: 'ISAPRE Colmena', value: 0, equivalencia_previred: '04' };
+        const hp     = { ...healthPension, money: 'uf', uf: '1' };
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hp, generalValues, afpInstitution, isapre, {}, parametros);
+        expect(monto(templates, '3143')).toBe(140000);
+    });
+
+    test('horas extra son imponibles', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, { montoHorasExtra: 100000 }, parametros);
+        expect(resumen.rentaImponible).toBe(2100000);
+        expect(monto(templates, '3141')).toBe(Math.round(2100000 * 0.1145));
+    });
+
+    test('inasistencias y licencias sin goce reducen la base imponible', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, { diasAusencia: 3, diasLicenciaSinGoce: 6 }, parametros);
+        expect(resumen.descuentoAusencia).toBe(200000);
+        expect(resumen.descuentoLicencias).toBe(400000);
+        expect(resumen.rentaImponible).toBe(1400000);
+        expect(monto(templates, '3141')).toBe(Math.round(1400000 * 0.1145));
+    });
+
+    test('gratificación se calcula sobre la base ajustada', () => {
+        const grat = makePT({ id: 9, sysConcept: { name: 'Gratificación', formula: 'min($totalHabe * 0.25, 4.75 * $ingresoMini / 12)', value_contract: null, remunerationBook: { code: '2106' } } });
+        const { templates } = calcularLiquidacion([{ ...sueldoPT, amount: null }, grat], { sueldo_base: 600000 }, healthPension, generalValues, afpInstitution, saludInstitution, { diasAusencia: 15 }, parametros);
+        expect(monto(templates, '2106')).toBe(75000); // 25% de 300.000
+    });
+
+    test('sistema antiguo usa su propio tope imponible', () => {
+        const hp = { ...healthPension, pension_system: 'antiguo con fonasa' };
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], { sueldo_base: 5000000 }, hp, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(monto(templates, '3141')).toBe(Math.round(Math.round(60.3 * 39000) * 0.1145));
+    });
+});
+
+// ─── Parámetros legales ──────────────────────────────────────────────────────
+
+describe('calcularLiquidacion — parámetros legales', () => {
+    const sueldo = { sueldo_base: 2000000, tipo_contrato: 'indefinido', fecha_inicio: '2024-01-01' };
+
+    test('sin parámetros legales lanza error', () => {
+        expect(() => calcularLiquidacion([sueldoPT], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, {})).toThrow(/Parámetros legales/);
+    });
+
+    test('un cambio en la tabla de impuesto se aplica sin tocar código', () => {
+        const otraTabla = { ...parametros, impuestoUnico: [{ tramo: 1, desde: 0, hasta: Infinity, tasa: 0.10, rebaja: 0 }] };
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, {}, otraTabla);
+        expect(monto(templates, '3161')).toBe(Math.round(resumen.rentaTributable * 0.10));
+    });
+
+    test('cesantía: indefinido con 11 años o más → trabajador 0%, empleador 0,8%', () => {
+        const antiguo = { ...sueldo, fecha_inicio: '2015-12-31' }; // 11 años al 31-12-2026
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], antiguo, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(monto(templates, '3151')).toBeNull();
+        expect(resumen.cesantia).toMatchObject({ tipo: 'indefinido_11', trabajador: 0, empleador: 0.8 });
+    });
+
+    test('cesantía: indefinido con menos de 11 años → 0,6% / 2,4%', () => {
+        const casi = { ...sueldo, fecha_inicio: '2016-01-01' }; // 10 años al 31-12-2026
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], casi, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(resumen.cesantia).toMatchObject({ tipo: 'indefinido', trabajador: 0.6, empleador: 2.4 });
+    });
+});
+
+describe('calcularLiquidacion — asignación familiar', () => {
+    const sueldo = { sueldo_base: 600000, tipo_contrato: 'indefinido', fecha_inicio: '2024-01-01' };
+    const hpCargas = { ...healthPension, family_allowance_section: 'tramo_a', cargas_simples: 2, cargas_maternales: 0, cargas_invalidez: 1 };
+
+    test('agrega línea automática 2311 como haber exento (inválida cuenta doble)', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hpCargas, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        const linea = templates.find(t => t.sysConcept.remunerationBook.code === '2311');
+        expect(linea.amount).toBe(22601 * 4);
+        expect(linea.payroll_templates_type).toBe(2);
+        expect(linea.automatico).toBe(true);
+        expect(resumen.asignacionFamiliar.pagada).toBe(22601 * 4);
+    });
+
+    test('no es imponible ni tributable', () => {
+        const sin = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        const con = calcularLiquidacion([sueldoPT, ...legales], sueldo, hpCargas, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(con.resumen.rentaImponible).toBe(sin.resumen.rentaImponible);
+        expect(con.resumen.rentaTributable).toBe(sin.resumen.rentaTributable);
+    });
+
+    test('tramo D no paga asignación', () => {
+        const hp = { ...hpCargas, family_allowance_section: 'tramo_d' };
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hp, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(templates.find(t => t.sysConcept.remunerationBook.code === '2311')).toBeUndefined();
+    });
+
+    test('si la plantilla tiene el concepto 2311 lo calcula ahí, sin duplicar', () => {
+        const conConcepto = [sueldoPT, pt(8, 2, '2311'), ...legales];
+        const { templates } = calcularLiquidacion(conConcepto, sueldo, hpCargas, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        const lineas = templates.filter(t => t.sysConcept.remunerationBook.code === '2311');
+        expect(lineas).toHaveLength(1);
+        expect(lineas[0].amount).toBe(22601 * 4);
+    });
+
+    test('monto manual en la plantilla se respeta', () => {
+        const manual = [sueldoPT, pt(8, 2, '2311', { amount: 5000 }), ...legales];
+        const { templates } = calcularLiquidacion(manual, sueldo, hpCargas, generalValues, afpInstitution, saludInstitution, {}, parametros);
+        expect(monto(templates, '2311')).toBe(5000);
+    });
+
+    test('sin tabla de asignación vigente no agrega línea', () => {
+        const sinTabla = { ...parametros, asignacionFamiliar: null };
+        const { templates } = calcularLiquidacion([sueldoPT, ...legales], sueldo, hpCargas, generalValues, afpInstitution, saludInstitution, {}, sinTabla);
+        expect(templates.find(t => t.sysConcept.remunerationBook.code === '2311')).toBeUndefined();
     });
 });

@@ -3,6 +3,7 @@ const cheerio = require('cheerio');
 const {
   MESES, nombrePeriodo, isValidPeriodo, getCurrentProceso, getGeneralValues, saveGeneralValues,
 } = require('../utils/procesoService');
+const { saveAsignacionFamiliar } = require('../utils/parametrosLegales');
 
 const PREVIRED_URL = 'https://www.previred.com/indicadores-previsionales/';
 
@@ -36,6 +37,41 @@ const resolvePeriodo = async (db, source = {}) => {
   }
   const proceso = await getCurrentProceso(db);
   return { year: proceso.year, month: proceso.month };
+};
+
+const pesos = (texto) => parseInt(String(texto).replace(/[^0-9]/g, ''), 10);
+
+/**
+ * Tabla "ASIGNACIÓN FAMILIAR" de Previred. Filas:
+ *   "1 (A)" | "$ 22.601" | "Renta < ó = $ 649.039"
+ *   "2 (B)" | "$ 13.870" | "Renta > $ 649.039 < = $ 947.990"
+ *   "4 (D)" | "–"        | "Renta > $ 1.478.539"
+ * @returns {Object|null} { A: { monto, desde, hasta }, ... } o null si no está completa
+ */
+const parseAsignacionFamiliar = ($) => {
+  const tramos = {};
+  $('table').each((_, table) => {
+    const header = $(table).find('tr').first().text().replace(/\s+/g, ' ').toUpperCase();
+    if (!header.includes('TRAMO') || !/ASIGNACI[ÓO]N FAMILIAR/.test(header)) return;
+
+    $(table).find('tr').each((__, row) => {
+      const cells = $(row).find('td');
+      const tramo = $(cells[0]).text().match(/\(([ABCD])\)/);
+      if (!tramo || cells.length < 3) return;
+
+      const montoTexto = $(cells[1]).text();
+      const renta      = $(cells[2]).text().replace(/\s+/g, ' ');
+      const montos     = (renta.match(/\$\s*[\d.]+/g) || []).map(pesos);
+      const desdeMayor = /Renta\s*>/i.test(renta);
+
+      tramos[tramo[1]] = {
+        monto: /\d/.test(montoTexto) ? pesos(montoTexto) : 0,
+        desde: desdeMayor ? montos[0] : 0,
+        hasta: desdeMayor ? (montos[1] ?? null) : montos[0],
+      };
+    });
+  });
+  return ['A', 'B', 'C', 'D'].every(t => tramos[t]) ? tramos : null;
 };
 
 /**
@@ -108,7 +144,7 @@ const parsePrevired = (html) => {
     });
   });
 
-  return { indicators, periodo };
+  return { indicators, periodo, asignacionFamiliar: parseAsignacionFamiliar($) };
 };
 
 /**
@@ -123,7 +159,7 @@ const getValoresPrevired = async (req, res) => {
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
 
-    const { indicators, periodo: periodoPrevired } = parsePrevired(data);
+    const { indicators, periodo: periodoPrevired, asignacionFamiliar } = parsePrevired(data);
 
     // Identificar campos obtenidos y faltantes
     const obtained = Object.keys(SCRAPE_FIELDS).filter(f => indicators[f] !== undefined);
@@ -155,6 +191,22 @@ const getValoresPrevired = async (req, res) => {
     let message = hasMissing
       ? `Valores de ${destino} actualizados parcialmente. No se encontraron: ${missingLabels.join(', ')}. Verifique e ingrese manualmente.`
       : `Indicadores de ${destino} obtenidos y actualizados exitosamente.`;
+
+    // Asignación familiar: parámetro legal nacional (BD central). Solo se crea una
+    // nueva vigencia si los montos publicados cambiaron.
+    let asignacion = null;
+    if (asignacionFamiliar) {
+      try {
+        asignacion = await saveAsignacionFamiliar(periodo.year, periodo.month, asignacionFamiliar);
+        if (asignacion.actualizado) message += ` Asignación familiar actualizada con los montos de ${destino}.`;
+      } catch (error) {
+        console.error('Error al guardar asignación familiar:', error.message);
+        message += ' No se pudo actualizar la asignación familiar.';
+      }
+    } else {
+      message += ' No se encontró la tabla de asignación familiar en Previred; se mantienen los montos vigentes.';
+    }
+
     if (!esMesProceso) {
       message += ` Atención: Previred publica ${destino}, distinto del mes de proceso (${nombrePeriodo(proceso.year, proceso.month)}).`;
     }
@@ -167,6 +219,7 @@ const getValoresPrevired = async (req, res) => {
       esMesProceso,
       obtained: obtained.map(f => SCRAPE_FIELDS[f]),
       missing: missingLabels,
+      asignacionFamiliar: asignacion,
       data: record,
     });
 

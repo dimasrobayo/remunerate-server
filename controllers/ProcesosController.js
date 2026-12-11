@@ -2,6 +2,7 @@ const {
     nombrePeriodo, shiftMonth, isValidPeriodo, getCurrentProceso, getGeneralValues, goToPeriodo, listProcesos,
 } = require('../utils/procesoService');
 const { calcularLiquidacion } = require('./LiquidationController');
+const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 
 /** Respuesta común: mes de proceso + sus indicadores */
 const procesoPayload = (proceso, generalValues) => ({
@@ -128,7 +129,38 @@ const actualizar = async (req, res) => {
     }
 };
 
+/**
+ * GET /api/procesos/parametros-legales?year=&month=
+ * Parámetros legales vigentes para el período (por defecto, el mes de proceso):
+ * tasas, tabla del impuesto único y asignación familiar. Solo lectura: son normas
+ * nacionales administradas en la BD central.
+ */
+const parametrosLegales = async (req, res) => {
+    try {
+        let year  = parseInt(req.query.year);
+        let month = parseInt(req.query.month);
+        if (!year && !month) ({ year, month } = await getCurrentProceso(req.db));
+        if (!isValidPeriodo(year, month)) {
+            return res.status(400).json({ success: false, message: 'Período inválido. Indique año y mes (1-12).' });
+        }
+
+        const data = await getParametrosLegales(year, month);
+        return res.status(200).json({
+            success: true,
+            periodo: { year, month, nombre: nombrePeriodo(year, month) },
+            // Infinity no existe en JSON: el último tramo se envía con hasta = null
+            data: { ...data, impuestoUnico: data.impuestoUnico.map(t => ({ ...t, hasta: isFinite(t.hasta) ? t.hasta : null })) },
+        });
+    } catch (error) {
+        if (error instanceof ParametrosLegalesError) {
+            return res.status(422).json({ success: false, message: error.message });
+        }
+        return res.status(500).json({ success: false, message: 'Error al obtener los parámetros legales.', error: error.message });
+    }
+};
+
 module.exports = {
+    parametrosLegales,
     actual,
     index,
     siguiente: mover(1),

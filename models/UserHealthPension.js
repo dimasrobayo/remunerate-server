@@ -50,7 +50,10 @@ class UserHealthPension extends BaseModel {
         afp_date: { type: ['string', 'null'] },
         isapre_health: { type: ['integer', 'null'] },
         money: { type: 'string', maxLength: 45 },
-        uf: { type: 'integer' },
+        uf: { type: 'number' },
+        cargas_simples: { type: 'integer', minimum: 0 },
+        cargas_maternales: { type: 'integer', minimum: 0 },
+        cargas_invalidez: { type: 'integer', minimum: 0 },
         pesos: { type: 'integer' },
         created_at: { type: 'string', format: 'date-time' },
         updated_at: { type: 'string', format: 'date-time' }

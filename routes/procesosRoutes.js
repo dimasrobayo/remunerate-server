@@ -11,5 +11,6 @@ module.exports = (app) => {
     app.post('/api/procesos/siguiente',  auth, requirePermission('variables', 'update'),    ProcesosController.siguiente);
     app.post('/api/procesos/anterior',   auth, requirePermission('variables', 'update'),    ProcesosController.anterior);
     app.post('/api/procesos/ir',         auth, requirePermission('variables', 'update'),    ProcesosController.ir);
+    app.get('/api/procesos/parametros-legales', auth, requirePermission('variables', 'list'), ProcesosController.parametrosLegales);
     app.post('/api/procesos/actualizar', auth, requirePermission('liquidations', 'create'), ProcesosController.actualizar);
 };

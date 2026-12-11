@@ -1,5 +1,7 @@
 const ExcelJS   = require('exceljs');
 const MonthlyPayroll = require('../models/MonthlyPayroll');
+const { tasasCesantia } = require('../utils/calculateEngine');
+const { getParametrosLegales } = require('../utils/parametrosLegales');
 
 const MONTHS = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 
@@ -445,7 +447,8 @@ const generateMonthlyExcel = async (req, res) => {
 /**
  * GET /api/reports/costo-empleador?year=2026
  * Costo total del empleador por mes: líquido + cotizaciones patronales estimadas.
- * Seguro cesantía empleador: 2.4% indefinido / 3.0% plazo fijo (tope imponible AFC)
+ * Seguro cesantía empleador según parámetros legales vigentes del mes
+ * (indefinido, plazo fijo, o indefinido con 11 años o más).
  * Mutual: cotizacion_mutual % de la empresa (desde sys_companies)
  */
 const costoEmpleador = async (req, res) => {
@@ -473,7 +476,11 @@ const costoEmpleador = async (req, res) => {
                     'mp.liquido_a_pagar',
                     'mp.total_descuentos',
                     'c.tipo_contrato',
+                    'c.fecha_inicio',
                 );
+
+            // Tasas de cesantía vigentes en ese mes (parámetros legales)
+            const parametros = rows.length ? await getParametrosLegales(year, m) : null;
 
             let totalLiquido      = 0;
             let totalCesantiaEmp  = 0;
@@ -482,7 +489,7 @@ const costoEmpleador = async (req, res) => {
 
             for (const r of rows) {
                 const imponible = fmt(r.total_haberes_imponibles) + fmt(r.monto_horas_extra);
-                const tasaCesantia = r.tipo_contrato === 'plazo_fijo' ? 0.03 : 0.024;
+                const tasaCesantia = tasasCesantia(r, parametros).empleador / 100;
                 totalLiquido     += fmt(r.liquido_a_pagar);
                 totalCesantiaEmp += Math.round(imponible * tasaCesantia);
                 totalMutual      += Math.round(imponible * (tasaMutual / 100));

@@ -2,11 +2,10 @@
 require('dotenv').config();
 const { Model } = require('objection');
 const Knex = require('knex');
-const knexConfig = require('../config/knexfile');
 const helmet = require('helmet');
 
 // Pool central para la base de datos de tenants
-const tenantsDb = Knex(knexConfig.development);
+const tenantsDb = require('../config/centralDb');
 
 // Cache de pools por tenant (reutilizados entre requests)
 const tenantPools = {};
