@@ -141,6 +141,11 @@ const lineasTrabajador = (ctx) => {
         return { lineas: [], errores, advertencias };
     }
 
+    // Códigos LRE corregidos en Conceptos después de calcular (ver utils/nominaPeriodo.js)
+    for (const t of liq.templates || []) {
+        if (t.codigoAnterior) advertencias.push(`"${t.sysConcept?.name}" se informa con su código actual ${t.sysConcept?.remunerationBook?.code} (la liquidación se calculó con ${t.codigoAnterior}).`);
+    }
+
     // Plantilla: un descuento clasificado como haber (o al revés) deja la liquidación mal calculada
     for (const t of liq.templates || []) {
         const cod = parseInt(t?.sysConcept?.remunerationBook?.code, 10);

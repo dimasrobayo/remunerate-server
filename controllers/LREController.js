@@ -12,11 +12,11 @@ const { nombrePeriodo } = require('../utils/procesoService');
 const { leerPeriodo } = require('./PreviredController');
 const { registrarEvento } = require('../utils/periodoCerrado');
 
-const prepararFilas = async (db, periodo, companyId = null) => {
-    const items = await cargarLiquidacionesAprobadas(db, periodo, companyId);
+const prepararFilas = async (db, periodo, companyId = null, opciones = {}) => {
+    const items = await cargarLiquidacionesAprobadas(db, periodo, companyId, opciones);
     return items.map((it) => {
         if (!it.empresa) {
-            return { companyId: it.companyId, trabajador: it.trabajador, valores: {}, advertencias: [],
+            return { companyId: it.companyId, status: it.status, trabajador: it.trabajador, valores: {}, advertencias: [],
                 errores: ['La liquidación no tiene empresa empleadora: asigne la empresa en el contrato y recalcule.'] };
         }
         const fila = filaTrabajador({
@@ -26,7 +26,7 @@ const prepararFilas = async (db, periodo, companyId = null) => {
             empresa:       it.empresa,
             finiquito:     it.finiquito,
         });
-        return { companyId: it.companyId, trabajador: it.trabajador, ...fila };
+        return { companyId: it.companyId, status: it.status, trabajador: it.trabajador, ...fila };
     });
 };
 
@@ -36,7 +36,8 @@ const revisionLRE = async (req, res) => {
         if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
 
         const [filas, empresas, borradores] = await Promise.all([
-            prepararFilas(req.db, periodo),
+            // La revisión incluye borradores: sus errores se ven antes de aprobar (no entran al archivo)
+            prepararFilas(req.db, periodo, null, { incluirBorradores: true }),
             req.db('sys_companies').whereNull('deleted_at').select('id', 'business_name', 'national_identifier'),
             req.db('monthly_payrolls').where(periodo).where('status', 'draft').count('* as n').first(),
         ]);
@@ -148,4 +149,4 @@ const previewLRE = async (req, res) => {
     }
 };
 
-module.exports = { generateLRE, revisionLRE, previewLRE };
+module.exports = { generateLRE, revisionLRE, previewLRE, prepararFilas };

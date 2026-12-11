@@ -58,6 +58,11 @@ const filaTrabajador = (ctx) => {
         return { valores: v, errores, advertencias };
     }
 
+    // Códigos LRE corregidos en Conceptos después de calcular (ver utils/nominaPeriodo.js)
+    for (const t of liq.templates || []) {
+        if (t.codigoAnterior) advertencias.push(`"${t.sysConcept?.name}" se informa con su código actual ${t.sysConcept?.remunerationBook?.code} (la liquidación se calculó con ${t.codigoAnterior}).`);
+    }
+
     // ── 1. Identificación del trabajador (11xx) ──
     const rut = separarRut(liq.employee?.document_number);
     if (!rut.valido) errores.push(`RUT inválido (${liq.employee?.document_number || 'vacío'}).`);

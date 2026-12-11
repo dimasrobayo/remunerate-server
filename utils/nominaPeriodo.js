@@ -11,12 +11,33 @@ const parse = (json, fallback) => {
 };
 
 /**
+ * Los códigos LRE de la copia de la plantilla se reemplazan por los ACTUALES de cada concepto
+ * (sys_concepts → sys_libro_remuneraciones_electrico). Los montos quedan congelados; solo se corrige
+ * la clasificación. Así, corregir un código en Conceptos arregla también meses aprobados o pagados.
+ * Cada concepto cuyo código cambió queda marcado con `codigoAnterior`.
+ */
+const actualizarCodigos = (templates, codigoPorConcepto) => templates.map((t) => {
+    const id = t?.sys_concept_id ?? t?.sysConcept?.id;
+    const actual = codigoPorConcepto[id];
+    const copia = t?.sysConcept?.remunerationBook?.code;
+    if (!actual || String(actual) === String(copia)) return t;
+    return {
+        ...t,
+        codigoAnterior: copia,
+        sysConcept: { ...t.sysConcept, remunerationBook: { ...(t.sysConcept?.remunerationBook || {}), code: String(actual) } },
+    };
+});
+
+/**
+ * @param {Object} opciones  { incluirBorradores }: la revisión incluye borradores (para ver errores
+ *                           antes de aprobar); la descarga del archivo, solo aprobadas y pagadas.
  * @returns {Promise<Array>} un elemento por liquidación:
- *   { liq, trabajador, liquidacion, empleado, healthPension, empresa, licencias, finiquito, anterior }
+ *   { liq, status, trabajador, liquidacion, empleado, healthPension, empresa, licencias, finiquito, anterior }
  *   empresa = null si la liquidación no tiene empresa empleadora.
  */
-const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = null) => {
-    let q = db('monthly_payrolls').where({ year, month }).whereIn('status', ['approved', 'paid']);
+const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = null, { incluirBorradores = false } = {}) => {
+    const estados = incluirBorradores ? ['draft', 'approved', 'paid'] : ['approved', 'paid'];
+    let q = db('monthly_payrolls').where({ year, month }).whereIn('status', estados);
     if (companyId) q = q.where('company_id', companyId);
     const liquidaciones = await q.orderBy('id');
     if (liquidaciones.length === 0) return [];
@@ -25,7 +46,7 @@ const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = nul
     const ant = shiftMonth(year, month, -1);
     const inicioPeriodo = `${year}-${String(month).padStart(2, '0')}-01`;
 
-    const [personas, civiles, fichas, finiquitos, previas, empresas] = await Promise.all([
+    const [personas, civiles, fichas, finiquitos, previas, empresas, codigos] = await Promise.all([
         db('user_personal_info').whereIn('id', ids).select('id', 'gender'),
         db('user_civilian_information as c')
             .leftJoin('sys_countries as p', 'p.id', 'c.nationality')
@@ -43,7 +64,11 @@ const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = nul
             .leftJoin('sys_community as com', 'com.id', 'e.sys_community_id')
             .select('e.id', 'e.business_name', 'e.national_identifier', 'com.comuna',
                 'ccaf.equivalencia_previred as codigo_ccaf', 'mut.equivalencia_previred as codigo_mutual'),
+        db('sys_concepts as c')
+            .join('sys_libro_remuneraciones_electrico as rb', 'rb.id', 'c.sys_libro_remuneraciones_electrico_id')
+            .select('c.id', 'rb.code'),
     ]);
+    const codigoPorConcepto = Object.fromEntries(codigos.map(c => [c.id, c.code]));
 
     const porId = (rows, key) => Object.fromEntries(rows.map(r => [r[key], r]));
     const persona = porId(personas, 'id');
@@ -63,6 +88,7 @@ const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = nul
 
         return {
             liq,
+            status:    liq.status,
             companyId: liq.company_id || null,
             trabajador: {
                 employee_id: liq.employee_id,
@@ -73,7 +99,7 @@ const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = nul
             liquidacion: {
                 id:        liq.id,
                 employee,
-                templates: parse(liq.payroll_template, []),
+                templates: actualizarCodigos(parse(liq.payroll_template, []), codigoPorConcepto),
                 resumen:   details.resumen,
                 afp:       details.afpInstitution,
                 salud:     details.saludInstitution,
@@ -124,17 +150,24 @@ const agruparPorEmpresa = (items, empresas) => {
         }
         grupos[key].trabajadores.push({
             ...it.trabajador,
+            status:       it.status,
             lineas:       it.lineas ? it.lineas.length : 1,
             errores:      it.errores,
             advertencias: it.advertencias,
         });
     }
+    // Listo para descargar: hay liquidaciones aprobadas/pagadas y ninguna de ellas tiene errores
+    // (los errores de borradores se muestran, pero no bloquean el archivo, que no los incluye)
+    const enArchivo = (t) => t.status !== 'draft';
     return Object.values(grupos).map(g => ({
         ...g,
         total_errores:      g.trabajadores.reduce((s, t) => s + t.errores.length, 0),
         total_advertencias: g.trabajadores.reduce((s, t) => s + t.advertencias.length, 0),
-        listo: g.company_id !== null && g.trabajadores.every(t => t.errores.length === 0),
+        borradores:         g.trabajadores.filter(t => !enArchivo(t)).length,
+        listo: g.company_id !== null
+            && g.trabajadores.some(enArchivo)
+            && g.trabajadores.filter(enArchivo).every(t => t.errores.length === 0),
     }));
 };
 
-module.exports = { cargarLiquidacionesAprobadas, agruparPorEmpresa };
+module.exports = { cargarLiquidacionesAprobadas, agruparPorEmpresa, actualizarCodigos };

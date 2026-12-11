@@ -20,11 +20,11 @@ const leerPeriodo = (query) => {
  * Arma las líneas Previred de cada liquidación aprobada o pagada del período.
  * @returns {Promise<Array>} { companyId, trabajador, lineas, errores, advertencias } por liquidación
  */
-const prepararTrabajadores = async (db, periodo, companyId = null) => {
-    const items = await cargarLiquidacionesAprobadas(db, periodo, companyId);
+const prepararTrabajadores = async (db, periodo, companyId = null, opciones = {}) => {
+    const items = await cargarLiquidacionesAprobadas(db, periodo, companyId, opciones);
     return items.map((it) => {
         if (!it.empresa) {
-            return { companyId: it.companyId, trabajador: it.trabajador, lineas: [], advertencias: [],
+            return { companyId: it.companyId, status: it.status, trabajador: it.trabajador, lineas: [], advertencias: [],
                 errores: ['La liquidación no tiene empresa empleadora: asigne la empresa en el contrato y recalcule.'] };
         }
         const resultado = lineasTrabajador({
@@ -37,7 +37,7 @@ const prepararTrabajadores = async (db, periodo, companyId = null) => {
             finiquito:     it.finiquito,
             rimaAnterior:  it.anterior,
         });
-        return { companyId: it.companyId, trabajador: it.trabajador, ...resultado };
+        return { companyId: it.companyId, status: it.status, trabajador: it.trabajador, ...resultado };
     });
 };
 
@@ -50,7 +50,8 @@ const revision = async (req, res) => {
         if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
 
         const [trabajadores, empresas, borradores] = await Promise.all([
-            prepararTrabajadores(req.db, periodo),
+            // La revisión incluye borradores: sus errores se ven antes de aprobar (no entran al archivo)
+            prepararTrabajadores(req.db, periodo, null, { incluirBorradores: true }),
             req.db('sys_companies').whereNull('deleted_at').select('id', 'business_name', 'national_identifier'),
             req.db('monthly_payrolls').where(periodo).where('status', 'draft').count('* as n').first(),
         ]);

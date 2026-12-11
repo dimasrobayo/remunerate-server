@@ -15,6 +15,31 @@ const { calcularLiquidacion, aprobarRegistro, pagarRegistro, desaprobarRegistro 
 const { asegurarAbierto, responderSiCerrado, registrarEvento } = require('../utils/periodoCerrado');
 const { getParametrosLegales } = require('../utils/parametrosLegales');
 
+// Validación de archivos por liquidación (incluye borradores): los errores se ven antes de aprobar.
+// Se cargan en diferido para evitar dependencias circulares entre controladores.
+const validarArchivos = async (db, periodo) => {
+    const { prepararTrabajadores } = require('./PreviredController');
+    const { prepararFilas } = require('./LREController');
+    const [previred, lre] = await Promise.all([
+        prepararTrabajadores(db, periodo, null, { incluirBorradores: true }),
+        prepararFilas(db, periodo, null, { incluirBorradores: true }),
+    ]);
+    const porPayroll = {};
+    const agregar = (lista, archivo) => {
+        for (const it of lista) {
+            const id = it.trabajador.payroll_id;
+            porPayroll[id] = porPayroll[id] || { errores: [] };
+            for (const e of it.errores) {
+                const msg = `${archivo}: ${e}`;
+                if (!porPayroll[id].errores.includes(msg)) porPayroll[id].errores.push(msg);
+            }
+        }
+    };
+    agregar(previred, 'Previred');
+    agregar(lre, 'LRE');
+    return porPayroll;
+};
+
 const fechaSql = (d = new Date()) => d.toISOString().slice(0, 19).replace('T', ' ');
 
 /** Período del body/query, o el mes de proceso vigente. null si es inválido. */
@@ -81,7 +106,7 @@ const estado = async (req, res) => {
         const { year, month } = periodo;
         const anterior = shiftMonth(year, month, -1);
 
-        const [trabajadores, liquidaciones, previas, proceso, generalValues, eventos, empresas, plantillas, sinContrato] = await Promise.all([
+        const [trabajadores, liquidaciones, previas, proceso, generalValues, eventos, empresas, plantillas, sinContrato, validacion] = await Promise.all([
             trabajadoresDelPeriodo(req.db, periodo),
             req.db('monthly_payrolls').where(periodo)
                 .select('id', 'employee_id', 'status', 'liquido_a_pagar', 'company_id', 'employee_data'),
@@ -109,6 +134,7 @@ const estado = async (req, res) => {
                         .whereRaw('c.user_personal_info_id = u.id').whereNull('c.deleted_at').where('c.status', 1);
                 })
                 .select('u.id', 'u.name', 'u.lastname'),
+            validarArchivos(req.db, periodo).catch(() => ({})),
         ]);
         const conPlantilla = new Set(plantillas.map(p => p.user_personal_info_id));
 
@@ -128,6 +154,7 @@ const estado = async (req, res) => {
                 payroll_id:  liq?.id || null,
                 status:      liq?.status || null,
                 sin_plantilla: !conPlantilla.has(t.id),
+                errores_archivos: liq ? (validacion[liq.id]?.errores || []) : [],
                 liquido,
                 liquido_anterior: ant,
                 variacion: liquido !== null && ant ? Math.round(((liquido - ant) / ant) * 1000) / 10 : null,
@@ -144,6 +171,7 @@ const estado = async (req, res) => {
                 employee_id: l.employee_id, nombre: `${emp.name || ''} ${emp.lastname || ''}`.trim(), rut: emp.document_number,
                 empresa: empresaNombre[l.company_id] || null, payroll_id: l.id, status: l.status, liquido,
                 liquido_anterior: ant, variacion: ant ? Math.round(((liquido - ant) / ant) * 1000) / 10 : null,
+                errores_archivos: validacion[l.id]?.errores || [],
             });
         }
 
@@ -170,6 +198,8 @@ const estado = async (req, res) => {
                 paid:     contar('paid'),
                 liquido_total: filas.reduce((s, f) => s + (f.liquido || 0), 0),
                 sin_plantilla: filas.filter(f => f.sin_plantilla && !f.status).length,
+                con_errores_archivos: filas.filter(f => f.errores_archivos?.length).length,
+                borradores_con_errores: filas.filter(f => f.status === 'draft' && f.errores_archivos?.length).length,
             },
             sin_contrato: sinContrato.map(u => ({ employee_id: u.id, nombre: `${u.name || ''} ${u.lastname || ''}`.trim() })),
             archivos: {
