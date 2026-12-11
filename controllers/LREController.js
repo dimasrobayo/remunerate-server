@@ -1,144 +1,85 @@
 
 /**
- * Genera el Libro de Remuneraciones Electrónico (LRE) en formato SII.
- * Formato: archivo de texto delimitado por punto y coma.
- * Referencia: Resolución Ex. SII N°61 de 2016.
+ * Libro de Remuneraciones Electrónico (Dirección del Trabajo): 147 conceptos del manual v8.0
+ * (marzo 2023), una fila por trabajador, un archivo por empresa. Solo liquidaciones aprobadas o pagadas.
+ *
+ * GET /api/lre/revision?year=&month=             → revisión por empresa (errores y advertencias)
+ * GET /api/lre/download?year=&month=&company_id= → CSV rutempleador_aaaamm.csv (bloqueado si hay errores)
  */
+const { filaTrabajador, armarCsv, nombreArchivo } = require('../utils/lre/generador');
+const { cargarLiquidacionesAprobadas, agruparPorEmpresa } = require('../utils/nominaPeriodo');
+const { nombrePeriodo } = require('../utils/procesoService');
+const { leerPeriodo } = require('./PreviredController');
+
+const prepararFilas = async (db, periodo, companyId = null) => {
+    const items = await cargarLiquidacionesAprobadas(db, periodo, companyId);
+    return items.map((it) => {
+        if (!it.empresa) {
+            return { companyId: it.companyId, trabajador: it.trabajador, valores: {}, advertencias: [],
+                errores: ['La liquidación no tiene empresa empleadora: asigne la empresa en el contrato y recalcule.'] };
+        }
+        const fila = filaTrabajador({
+            periodo,
+            liquidacion:   it.liquidacion,
+            healthPension: it.healthPension,
+            empresa:       it.empresa,
+            finiquito:     it.finiquito,
+        });
+        return { companyId: it.companyId, trabajador: it.trabajador, ...fila };
+    });
+};
+
+const revisionLRE = async (req, res) => {
+    try {
+        const periodo = leerPeriodo(req.query);
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
+
+        const [filas, empresas, borradores] = await Promise.all([
+            prepararFilas(req.db, periodo),
+            req.db('sys_companies').whereNull('deleted_at').select('id', 'business_name', 'national_identifier'),
+            req.db('monthly_payrolls').where(periodo).where('status', 'draft').count('* as n').first(),
+        ]);
+
+        return res.status(200).json({
+            success: true,
+            periodo: { ...periodo, nombre: nombrePeriodo(periodo.year, periodo.month) },
+            borradores: parseInt(borradores?.n, 10) || 0,
+            data: agruparPorEmpresa(filas, empresas),
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al revisar el LRE.', error: error.message });
+    }
+};
+
 const generateLRE = async (req, res) => {
     try {
-        const { year, month } = req.query;
-
-        if (!year || !month) {
-            return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
+        const periodo = leerPeriodo(req.query);
+        const companyId = parseInt(req.query.company_id, 10);
+        if (!periodo || !companyId) {
+            return res.status(400).json({ success: false, message: 'year, month y company_id son requeridos.' });
         }
 
-        const liquidaciones = await req.db('monthly_payrolls').where({ year, month });
+        const empresa = await req.db('sys_companies').where('id', companyId).first();
+        if (!empresa) return res.status(404).json({ success: false, message: 'Empresa no encontrada.' });
 
-        if (liquidaciones.length === 0) {
-            return res.status(404).json({ success: false, message: 'No hay liquidaciones para el período indicado.' });
+        const filas = await prepararFilas(req.db, periodo, companyId);
+        if (filas.length === 0) {
+            return res.status(404).json({ success: false, message: `No hay liquidaciones aprobadas de ${empresa.business_name} en ${nombrePeriodo(periodo.year, periodo.month)}.` });
         }
 
-        // Encabezado LRE según SII
-        const HEADER = [
-            'RUT_TRABAJADOR',
-            'DV_TRABAJADOR',
-            'APELLIDO_PATERNO',
-            'APELLIDO_MATERNO',
-            'NOMBRES',
-            'NACIONALIDAD',
-            'SEXO',
-            'FECHA_NACIMIENTO',
-            'FECHA_INGRESO',
-            'TIPO_CONTRATO',
-            'JORNADA',
-            'AFP',
-            'ISAPRE_FONASA',
-            // Haberes afectos (21xx)
-            '2101_SUELDO_BASE',
-            '2102_SOBRESUELDO',
-            '2103_COMISION',
-            '2106_GRATIFICACION',
-            // Haberes exentos (23xx)
-            '2301_COLACION',
-            '2302_MOVILIZACION',
-            // Descuentos legales (31xx)
-            '3141_AFP',
-            '3143_SALUD',
-            '3151_CESANTIA',
-            '3161_IMP_UNICO',
-            // Otros descuentos (32xx/33xx)
-            '3185_OTROS_DESCUENTOS',
-            // Aportes empleador (41xx)
-            '4151_AFP_EMPLEADOR',
-            '4152_CESANTIA_EMPLEADOR',
-            // Totales (51xx)
-            '5201_TOTAL_HABERES',
-            '5301_TOTAL_DESCUENTOS',
-            '5501_LIQUIDO',
-        ].join(';');
-
-        const rows = [HEADER];
-
-        for (const liq of liquidaciones) {
-            const employee  = liq.employee_data       ? JSON.parse(liq.employee_data)       : {};
-            const templates = liq.payroll_template    ? JSON.parse(liq.payroll_template)    : [];
-            const details   = liq.calculation_details ? JSON.parse(liq.calculation_details) : {};
-            const contract  = details.contract || {};
-            const afp       = details.afpInstitution  || {};
-            const salud     = details.saludInstitution || {};
-
-            // Función para obtener monto por código LRE
-            const getAmount = (code) => {
-                const pt = templates.find(t => t.sysConcept?.remunerationBook?.code === code);
-                return pt?.amount || 0;
-            };
-
-            // RUT separado en número y DV
-            const rut = (employee.document_number || '').replace(/\./g, '').replace('-', '.');
-            const [rutNum, rutDV] = rut.includes('.') ? rut.split('.') : [rut.slice(0, -1), rut.slice(-1)];
-
-            // Aportes empleador calculados (no almacenados como plantilla)
-            const sueldoBase        = contract.sueldo_base || 0;
-            const pctAfp            = afp.value || 0;
-            const afpEmpleador      = Math.round(sueldoBase * 0.0157); // SIS + parte empleador
-            const cesantiaEmpleador = Math.round(sueldoBase * 0.024); // 2.4% empleador
-
-            // Columnas calculadas por el motor de liquidación (eventos del mes)
-            const n = v => parseFloat(v) || 0;
-            const montoHorasExtra     = n(liq.monto_horas_extra);
-            const descuentoPrestamos  = n(liq.descuento_prestamos);
-            const descuentoLicencias  = n(liq.descuento_licencias);
-            const descuentoAsistencia = n(liq.descuento_asistencia);
-
-            const row = [
-                rutNum || '',
-                rutDV  || '',
-                employee.lastname         || '',
-                employee.mother_lastname  || '',
-                employee.name             || '',
-                '056',                          // Chile
-                '',                             // Sexo (no disponible en este modelo)
-                '',                             // Fecha nacimiento
-                contract.fecha_inicio     ? contract.fecha_inicio.toString().slice(0, 10) : '',
-                contract.tipo_contrato    || '',
-                contract.horas_semanales  || '',
-                afp.equivalencia_previred || '',
-                salud.equivalencia_previred || '',
-                // Haberes afectos
-                getAmount('2101') || sueldoBase,
-                getAmount('2102') + montoHorasExtra,
-                getAmount('2103'),
-                getAmount('2106'),
-                // Haberes exentos
-                getAmount('2301'),
-                getAmount('2302'),
-                // Descuentos legales
-                getAmount('3141'),
-                getAmount('3143'),
-                getAmount('3151'),
-                getAmount('3161'),
-                // Otros descuentos (incluye préstamos, licencias y asistencia del mes)
-                getAmount('3185') + descuentoPrestamos + descuentoLicencias + descuentoAsistencia,
-                // Aportes empleador
-                afpEmpleador,
-                cesantiaEmpleador,
-                // Totales
-                liq.total_haberes    || 0,
-                liq.total_descuentos || 0,
-                liq.liquido_a_pagar  || 0,
-            ].join(';');
-
-            rows.push(row);
+        const conErrores = filas.filter(f => f.errores.length > 0);
+        if (conErrores.length > 0) {
+            return res.status(422).json({
+                success: false,
+                message: `${conErrores.length} trabajador(es) con errores: corríjalos antes de descargar (la DT rechazaría el archivo).`,
+                errores: conErrores.map(f => ({ ...f.trabajador, errores: f.errores })),
+            });
         }
 
-        const content = rows.join('\n');
-
-        // Retornar como descarga de archivo
-        const filename = `LRE_${year}_${String(month).padStart(2, '0')}.csv`;
-        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        return res.send('\uFEFF' + content); // BOM para Excel
-
+        const contenido = armarCsv(filas.map(f => f.valores));
+        res.setHeader('Content-Type', 'text/csv; charset=windows-1252');
+        res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo(empresa.national_identifier, periodo)}"`);
+        return res.send(Buffer.from(contenido, 'latin1'));
     } catch (error) {
         return res.status(500).json({ success: false, message: 'Error al generar el LRE.', error: error.message });
     }
@@ -205,4 +146,4 @@ const previewLRE = async (req, res) => {
     }
 };
 
-module.exports = { generateLRE, previewLRE };
+module.exports = { generateLRE, revisionLRE, previewLRE };

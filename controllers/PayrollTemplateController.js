@@ -9,6 +9,24 @@ const Institutions      = require('../models/Institutions');
 const { calculatePayroll } = require('../utils/calculateEngine');
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 
+// payroll_templates_type: 1 haber afecto, 2 haber exento, 3 descuento legal, 4 otro descuento.
+// Debe coincidir con el código LRE del concepto (2xxx haberes, 3xxx descuentos): si un descuento
+// queda como haber, la liquidación lo suma en vez de descontarlo.
+const categoriaIncoherente = async (db, conceptId, tipo) => {
+  if (!conceptId || !tipo) return null;
+  const fila = await db('sys_concepts as c')
+    .join('sys_libro_remuneraciones_electrico as rb', 'rb.id', 'c.sys_libro_remuneraciones_electrico_id')
+    .where('c.id', conceptId)
+    .select('c.name', 'rb.code')
+    .first();
+  const code = parseInt(fila?.code, 10);
+  if (!code) return null;
+  const esDescuento = [3, 4].includes(parseInt(tipo, 10));
+  if (code >= 2000 && code < 3000 && esDescuento) return `"${fila.name}" es un haber (código ${code}): no puede cargarse como descuento.`;
+  if (code >= 3000 && code < 4000 && !esDescuento) return `"${fila.name}" es un descuento (código ${code}): no puede cargarse como haber.`;
+  return null;
+};
+
 class PayrollTemplateController {
 
   // Obtener todos los registros
@@ -147,6 +165,9 @@ class PayrollTemplateController {
   // Crear un nuevo registro
   async create(req, res) {
     try {
+      const incoherencia = await categoriaIncoherente(req.db, req.body.sys_concept_id, req.body.payroll_templates_type);
+      if (incoherencia) return res.status(422).json({ success: false, message: incoherencia });
+
       const payrollTemplateData = { ...req.body, deleted_at: null };
       const newPayrollTemplate = await PayrollTemplate.bindKnex(req.db).query().insert(payrollTemplateData);
   
@@ -169,6 +190,8 @@ class PayrollTemplateController {
     try {
       const { id } = req.params;
       const { user_personal_info_id, sys_concept_id, payroll_templates_type, amount } = req.body;
+      const incoherencia = await categoriaIncoherente(req.db, sys_concept_id, payroll_templates_type);
+      if (incoherencia) return res.status(422).json({ success: false, message: incoherencia });
 
       const updatedPayrollTemplate = await PayrollTemplate.bindKnex(req.db).query()
       .patchAndFetchById(id, { user_personal_info_id, sys_concept_id, payroll_templates_type, amount });

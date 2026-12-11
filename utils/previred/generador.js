@@ -141,6 +141,16 @@ const lineasTrabajador = (ctx) => {
         return { lineas: [], errores, advertencias };
     }
 
+    // Plantilla: un descuento clasificado como haber (o al revés) deja la liquidación mal calculada
+    for (const t of liq.templates || []) {
+        const cod = parseInt(t?.sysConcept?.remunerationBook?.code, 10);
+        if (!cod || !num(t.amount)) continue;
+        const esDescuento = [3, 4].includes(t.payroll_templates_type);
+        if ((cod >= 2000 && cod < 3000 && esDescuento) || (cod >= 3000 && cod < 4000 && !esDescuento)) {
+            errores.push(`El concepto "${t.sysConcept?.name}" (código ${cod}) está clasificado como ${esDescuento ? 'descuento' : 'haber'} en la plantilla: corrija la plantilla y recalcule (la liquidación está mal calculada).`);
+        }
+    }
+
     // ── Trabajador ──
     const rut = separarRut(liq.employee?.document_number);
     if (!rut.valido) errores.push(`RUT inválido (${liq.employee?.document_number || 'vacío'}).`);

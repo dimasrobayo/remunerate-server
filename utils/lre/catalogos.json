@@ -1,0 +1,1500 @@
+{
+"fuente": "DT, Manual LRE carga v8.0 (marzo 2023), Anexos 1 y 2",
+"conceptos": [
+{
+"codigo": 1101,
+"nombre": "Rut trabajador",
+"tipo": "int",
+"largo": 10,
+"obligatorio": true
+},
+{
+"codigo": 1102,
+"nombre": "Fecha inicio contrato",
+"tipo": "date",
+"largo": 10,
+"obligatorio": true
+},
+{
+"codigo": 1103,
+"nombre": "Fecha de término de contrato",
+"tipo": "date",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1104,
+"nombre": "Causal de término del contrato",
+"tipo": "tinyint",
+"largo": 2,
+"obligatorio": false
+},
+{
+"codigo": 1105,
+"nombre": "Región de prestación de los servicios",
+"tipo": "tinyint",
+"largo": 2,
+"obligatorio": true
+},
+{
+"codigo": 1106,
+"nombre": "Comuna de prestación de los servicios",
+"tipo": "tinyint",
+"largo": 5,
+"obligatorio": true
+},
+{
+"codigo": 1170,
+"nombre": "Tipo de impuesto a la renta",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1146,
+"nombre": "Técnico extranjero exención de cotizaciones previsionales (ley 18.156)",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1107,
+"nombre": "Código tipo de jornada",
+"tipo": "tinyint",
+"largo": 3,
+"obligatorio": true
+},
+{
+"codigo": 1108,
+"nombre": "Persona con discapacidad/pensionado por invalidez",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1109,
+"nombre": "Pensionado por vejez",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1141,
+"nombre": "AFP",
+"tipo": "tinyint",
+"largo": 3,
+"obligatorio": true
+},
+{
+"codigo": 1142,
+"nombre": "IPS (ExINP)",
+"tipo": "tinyint",
+"largo": 3,
+"obligatorio": true
+},
+{
+"codigo": 1143,
+"nombre": "FONASA / ISAPRE",
+"tipo": "tinyint",
+"largo": 3,
+"obligatorio": true
+},
+{
+"codigo": 1151,
+"nombre": "AFC",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1110,
+"nombre": "CCAF",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1152,
+"nombre": "Org. administrador ley 16.744",
+"tipo": "tinyint",
+"largo": 2,
+"obligatorio": true
+},
+{
+"codigo": 1111,
+"nombre": "Número cargas familiares legales autorizadas",
+"tipo": "int",
+"largo": 2,
+"obligatorio": false
+},
+{
+"codigo": 1112,
+"nombre": "Número de cargas familiares maternales",
+"tipo": "int",
+"largo": 2,
+"obligatorio": false
+},
+{
+"codigo": 1113,
+"nombre": "Número de cargas familiares invalidez",
+"tipo": "int",
+"largo": 2,
+"obligatorio": false
+},
+{
+"codigo": 1114,
+"nombre": "Tramo asignación familiar",
+"tipo": "tinyint",
+"largo": 1,
+"obligatorio": false
+},
+{
+"codigo": 1171,
+"nombre": "Rut organización sindical 1",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1172,
+"nombre": "Rut organización sindical 2",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1173,
+"nombre": "Rut organización sindical 3",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1174,
+"nombre": "Rut organización sindical 4",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1175,
+"nombre": "Rut organización sindical 5",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1176,
+"nombre": "Rut organización sindical 6",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1177,
+"nombre": "Rut organización sindical 7",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1178,
+"nombre": "Rut organización sindical 8",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1179,
+"nombre": "Rut organización sindical 9",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1180,
+"nombre": "Rut organización sindical 10",
+"tipo": "int",
+"largo": 10,
+"obligatorio": false
+},
+{
+"codigo": 1115,
+"nombre": "Número días trabajados en el mes",
+"tipo": "int",
+"largo": 2,
+"obligatorio": true
+},
+{
+"codigo": 1116,
+"nombre": "Número días de licencia médica en el mes",
+"tipo": "int",
+"largo": 2,
+"obligatorio": false
+},
+{
+"codigo": 1117,
+"nombre": "Número días de vacaciones en el mes",
+"tipo": "int",
+"largo": 2,
+"obligatorio": false
+},
+{
+"codigo": 1118,
+"nombre": "Subsidio trabajador joven",
+"tipo": "int",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1154,
+"nombre": "Puesto trabajo pesado",
+"tipo": "int",
+"largo": 20,
+"obligatorio": false
+},
+{
+"codigo": 1155,
+"nombre": "Ahorro previsional voluntario individual",
+"tipo": "int",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1157,
+"nombre": "Ahorro previsional voluntario colectivo",
+"tipo": "int",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1131,
+"nombre": "Indemnización a todo evento (Art. 164)",
+"tipo": "int",
+"largo": 1,
+"obligatorio": true
+},
+{
+"codigo": 1132,
+"nombre": "Tasa indemnización a todo evento (Art. 164)",
+"tipo": "float",
+"largo": 4,
+"obligatorio": false
+},
+{
+"codigo": 2101,
+"nombre": "Sueldo",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 2102,
+"nombre": "Sobresueldo",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2103,
+"nombre": "Comisiones (mensual)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2104,
+"nombre": "Semana corrida mensual (Art. 45)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2105,
+"nombre": "Participación (mensual)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2106,
+"nombre": "Gratificación (mensual)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2107,
+"nombre": "Recargo 30% día domingo (Art. 38)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2108,
+"nombre": "Remuneración variable pagada en vacaciones (Art. 71)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2109,
+"nombre": "Remuneración variable pagada en clausura (Art. 38 DFL 2)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2110,
+"nombre": "Aguinaldo",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2111,
+"nombre": "Bonos u otras remuneraciones fijas mensuales",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2112,
+"nombre": "Tratos (mensual)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2113,
+"nombre": "Bonos u otras remuneraciones variables mensuales o superiores a un mes",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2114,
+"nombre": "Ejercicio opción no pactada en contrato (Art. 17 N°8 LIR)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2115,
+"nombre": "Beneficios en especie constitutivos de remuneración",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2116,
+"nombre": "Remuneraciones bimestrales (devengo en dos meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2117,
+"nombre": "Remuneraciones trimestrales (devengo en tres meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2118,
+"nombre": "Remuneraciones cuatrimestral (devengo en cuatro meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2119,
+"nombre": "Remuneraciones semestrales (devengo en seis meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2120,
+"nombre": "Remuneraciones anuales (devengo en doce meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2121,
+"nombre": "Participación anual (devengo en doce meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2122,
+"nombre": "Gratificación anual (devengo en doce meses)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2123,
+"nombre": "Otras remuneraciones superiores a un mes",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2124,
+"nombre": "Pago por horas de trabajo sindical",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2161,
+"nombre": "Sueldo empresarial",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2201,
+"nombre": "Subsidio por incapacidad laboral por licencia médica - total mensual",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2202,
+"nombre": "Beca de estudio (Art. 17 N°18 LIR)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2203,
+"nombre": "Gratificaciones de zona (Art. 17 N°27)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2204,
+"nombre": "Otros ingresos no constitutivos de renta (Art. 17 N°29 LIR)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2301,
+"nombre": "Colación total mensual (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2302,
+"nombre": "Movilización total mensual (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2303,
+"nombre": "Viáticos total mensual (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2304,
+"nombre": "Asignación de pérdida de caja total mensual (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2305,
+"nombre": "Asignación de desgaste herramienta total mensual (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2311,
+"nombre": "Asignación familiar legal total mensual (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2306,
+"nombre": "Gastos por causa del trabajo (Art. 41)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2307,
+"nombre": "Gastos por cambio de residencia (Art. 53)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2308,
+"nombre": "Sala cuna (Art. 203)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2309,
+"nombre": "Asignación trabajo a distancia o teletrabajo",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2347,
+"nombre": "Depósito convenido hasta UF 900",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2310,
+"nombre": "Alojamiento por razones de trabajo (Art. 17 N°14 LIR)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2312,
+"nombre": "Asignación de traslación (Art. 17 N°15 LIR)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2313,
+"nombre": "Indemnización por feriado legal",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2314,
+"nombre": "Indemnización años de servicio",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2315,
+"nombre": "Indemnización sustitutiva del aviso previo",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2316,
+"nombre": "Indemnización fuero maternal (Art. 163 bis)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2331,
+"nombre": "Indemnización a todo evento (Art. 164)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2417,
+"nombre": "Indemnizaciones voluntarias tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 2418,
+"nombre": "Indemnizaciones contractuales tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3141,
+"nombre": "Cotización obligatoria previsional (AFP o IPS)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 3143,
+"nombre": "Cotización obligatoria salud 7%",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 3144,
+"nombre": "Cotización voluntaria para salud",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3151,
+"nombre": "Cotización AFC - trabajador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3146,
+"nombre": "Cotizaciones técnico extranjero para seguridad social fuera de Chile",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3147,
+"nombre": "Descuento depósito convenido hasta UF 900 anual",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3155,
+"nombre": "Cotización ahorro previsional voluntario individual modalidad A",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3156,
+"nombre": "Cotización ahorro previsional voluntario individual modalidad B hasta UF 50",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3157,
+"nombre": "Cotización ahorro previsional voluntario colectivo modalidad A",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3158,
+"nombre": "Cotización ahorro previsional voluntario colectivo modalidad B hasta UF 50",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3161,
+"nombre": "Impuesto retenido por remuneraciones",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 3162,
+"nombre": "Impuesto retenido por indemnizaciones",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3163,
+"nombre": "Mayor retención de impuestos solicitada por el trabajador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3164,
+"nombre": "Impuesto retenido por reliquidación remuneraciones devengadas en otros períodos",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3165,
+"nombre": "Diferencia de impuesto por reliquidación remuneraciones devengadas en este período",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3166,
+"nombre": "Retención préstamo clase media 2020 (Ley 21.252)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3167,
+"nombre": "Rebaja zona extrema DL 889",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3171,
+"nombre": "Cuota sindical 1",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3172,
+"nombre": "Cuota sindical 2",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3173,
+"nombre": "Cuota sindical 3",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3174,
+"nombre": "Cuota sindical 4",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3175,
+"nombre": "Cuota sindical 5",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3176,
+"nombre": "Cuota sindical 6",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3177,
+"nombre": "Cuota sindical 7",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3178,
+"nombre": "Cuota sindical 8",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3179,
+"nombre": "Cuota sindical 9",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3180,
+"nombre": "Cuota sindical 10",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3110,
+"nombre": "Crédito social CCAF",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3181,
+"nombre": "Cuota vivienda o educación (Art. 58)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3182,
+"nombre": "Crédito cooperativas de ahorro (Art 54. Ley Coop.)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3183,
+"nombre": "Otros descuentos autorizados y solicitados por el trabajador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3154,
+"nombre": "Cotización adicional trabajo pesado - trabajador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3184,
+"nombre": "Donaciones culturales y de reconstrucción",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3185,
+"nombre": "Otros descuentos (Art. 58)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3186,
+"nombre": "Pensiones de alimentos",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3187,
+"nombre": "Descuento mujer casada (Art. 59)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 3188,
+"nombre": "Descuentos por anticipos y préstamos",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 4151,
+"nombre": "Aporte AFC - empleador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 4152,
+"nombre": "Aporte empleador seguro accidentes del trabajo y Ley SANNA (Ley 16.744)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 4131,
+"nombre": "Aporte empleador indemnización a todo evento (Art. 164)",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 4154,
+"nombre": "Aporte adicional trabajo pesado - empleador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 4155,
+"nombre": "Aporte empleador seguro invalidez y sobrevivencia",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 4157,
+"nombre": "Aporte empleador ahorro previsional voluntario colectivo",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 5201,
+"nombre": "Total haberes",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5210,
+"nombre": "Total haberes imponibles y tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5220,
+"nombre": "Total haberes imponibles no tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5230,
+"nombre": "Total haberes no imponibles y no tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5240,
+"nombre": "Total haberes no imponibles y tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5301,
+"nombre": "Total descuentos",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5361,
+"nombre": "Total descuentos impuestos a las remuneraciones",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5362,
+"nombre": "Total descuentos impuestos por indemnizaciones",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 5341,
+"nombre": "Total descuentos por cotizaciones del trabajador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5302,
+"nombre": "Total otros descuentos",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5410,
+"nombre": "Total aportes empleador",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5501,
+"nombre": "Total líquido",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5502,
+"nombre": "Total indemnizaciones",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+},
+{
+"codigo": 5564,
+"nombre": "Total indemnizaciones tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": true
+},
+{
+"codigo": 5565,
+"nombre": "total indemnizaciones no tributables",
+"tipo": "int",
+"largo": 8,
+"obligatorio": false
+}
+],
+"comunasPorNombre": {
+"iquique": 1101,
+"camina": 1102,
+"colchane": 1103,
+"huara": 1104,
+"pica": 1105,
+"pozoalmonte": 1106,
+"altohospicio": 1107,
+"camarones": 1202,
+"putre": 1301,
+"generallagos": 1302,
+"antofagasta": 2101,
+"mejillones": 2102,
+"riohurtado": 4305,
+"sierragorda": 2103,
+"valparaiso": 5101,
+"taltal": 2104,
+"casablanca": 5102,
+"mariaelena": 2105,
+"concon": 5103,
+"calama": 2201,
+"juanfernandez": 5104,
+"ollague": 2202,
+"puchuncavi": 5105,
+"sanpedrodeatacama": 2203,
+"quilpue": 5106,
+"tocopilla": 2301,
+"quintero": 5107,
+"copiapo": 3101,
+"villaalemana": 5108,
+"caldera": 3102,
+"vinadelmar": 5109,
+"tierraamarilla": 3103,
+"isladepascua": 5201,
+"chanaral": 3201,
+"losandes": 5301,
+"diegodealmagro": 3202,
+"callelarga": 5302,
+"elsalvador": 3203,
+"rinconada": 5303,
+"vallenar": 3301,
+"sanesteban": 5304,
+"altodelcarmen": 3302,
+"laligua": 5401,
+"freirina": 3303,
+"cabildo": 5402,
+"huasco": 3304,
+"papudo": 5403,
+"laserena": 4101,
+"petorca": 5404,
+"coquimbo": 4102,
+"zapallar": 5405,
+"andacollo": 4103,
+"quillota": 5501,
+"lahiguera": 4104,
+"lacalera": 5502,
+"paihuano": 4105,
+"hijuelas": 5503,
+"vicuna": 4106,
+"lacruz": 5504,
+"illapel": 4201,
+"limache": 5505,
+"canela": 4202,
+"nogales": 5506,
+"losvilos": 4203,
+"olmue": 5507,
+"salamanca": 4204,
+"sanantonio": 5601,
+"ovalle": 4301,
+"algarrobo": 5602,
+"combarbala": 4302,
+"cartagena": 5603,
+"montepatria": 4303,
+"elquisco": 5604,
+"punitaqui": 4304,
+"eltabo": 5605,
+"santodomingo": 5606,
+"chimbarongo": 6303,
+"sanfelipe": 5701,
+"lolol": 6304,
+"catemu": 5702,
+"nancagua": 6305,
+"llayllay": 5703,
+"palmilla": 6306,
+"panquehue": 5704,
+"peralillo": 6307,
+"putaendo": 5705,
+"placilla": 6308,
+"santamaria": 5706,
+"pumanque": 6309,
+"rancagua": 6101,
+"santacruz": 6310,
+"codegua": 6102,
+"talca": 7101,
+"coinco": 6103,
+"constitucion": 7102,
+"coltauco": 6104,
+"curepto": 7103,
+"donihue": 6105,
+"empedrado": 7104,
+"graneros": 6106,
+"maule": 7105,
+"lascabras": 6107,
+"pelarco": 7106,
+"machali": 6108,
+"pencahue": 7107,
+"malloa": 6109,
+"rioclaro": 7108,
+"mostazal": 6110,
+"sanclemente": 7109,
+"olivar": 6111,
+"sanrafael": 7110,
+"peumo": 6112,
+"cauquenes": 7201,
+"pichidegua": 6113,
+"chanco": 7202,
+"quintadetilcoco": 6114,
+"pelluhue": 7203,
+"rengo": 6115,
+"curico": 7301,
+"requinoa": 6116,
+"hualane": 7302,
+"sanvicente": 6117,
+"licanten": 7303,
+"pichilemu": 6201,
+"molina": 7304,
+"laestrella": 6202,
+"rauco": 7305,
+"litueche": 6203,
+"romeral": 7306,
+"marchigue": 6204,
+"sagradafamilia": 7307,
+"navidad": 6205,
+"teno": 7308,
+"paredones": 6206,
+"vichuquen": 7309,
+"sanfernando": 6301,
+"linares": 7401,
+"chepica": 6302,
+"colbun": 7402,
+"longavi": 7403,
+"quilaco": 8308,
+"parral": 7404,
+"quilleco": 8309,
+"retiro": 7405,
+"sanrosendo": 8310,
+"sanjavier": 7406,
+"santabarbara": 8311,
+"villaalegre": 7407,
+"tucapel": 8312,
+"yerbasbuenas": 7408,
+"yumbel": 8313,
+"concepcion": 8101,
+"altobiobio": 8314,
+"coronel": 8102,
+"chillan": 8401,
+"chiguayante": 8103,
+"bulnes": 8402,
+"florida": 8104,
+"cobquecura": 8403,
+"hualqui": 8105,
+"coelemu": 8404,
+"lota": 8106,
+"coihueco": 8405,
+"penco": 8107,
+"chillanviejo": 8406,
+"sanpedrodelapaz": 8108,
+"elcarmen": 8407,
+"santajuana": 8109,
+"ninhue": 8408,
+"talcahuano": 8110,
+"niquen": 8409,
+"tome": 8111,
+"pemuco": 8410,
+"lebu": 8201,
+"pinto": 8411,
+"arauco": 8202,
+"portezuelo": 8412,
+"canete": 8203,
+"quillon": 8413,
+"contulmo": 8204,
+"quirihue": 8414,
+"curanilahue": 8205,
+"ranquil": 8415,
+"losalamos": 8206,
+"sancarlos": 8416,
+"tirua": 8207,
+"sanfabian": 8417,
+"hualpen": 8208,
+"sanignacio": 8418,
+"losangeles": 8301,
+"sannicolas": 8419,
+"antuco": 8302,
+"treguaco": 8420,
+"cabrero": 8303,
+"yungay": 8421,
+"laja": 8304,
+"temuco": 9101,
+"mulchen": 8305,
+"carahue": 9102,
+"nacimiento": 8306,
+"cunco": 9103,
+"negrete": 8307,
+"curarrehue": 9104,
+"freire": 9105,
+"frutillar": 10105,
+"galvarino": 9106,
+"losmuermos": 10106,
+"gorbea": 9107,
+"llanquihue": 10107,
+"lautaro": 9108,
+"maullin": 10108,
+"loncoche": 9109,
+"puertovaras": 10109,
+"melipeuco": 9110,
+"castro": 10201,
+"nuevaimperial": 9111,
+"ancud": 10202,
+"padrelascasas": 9112,
+"chonchi": 10203,
+"perquenco": 9113,
+"curacodevelez": 10204,
+"pitrufquen": 9114,
+"dalcahue": 10205,
+"pucon": 9115,
+"puqueldon": 10206,
+"saavedra": 9116,
+"queilen": 10207,
+"teodoroschmidt": 9117,
+"quellon": 10208,
+"tolten": 9118,
+"quemchi": 10209,
+"vilcun": 9119,
+"quinchao": 10210,
+"villarrica": 9120,
+"osorno": 10301,
+"cholchol": 9121,
+"puertooctay": 10302,
+"angol": 9201,
+"purranque": 10303,
+"collipulli": 9202,
+"puyehue": 10304,
+"curacautin": 9203,
+"rionegro": 10305,
+"ercilla": 9204,
+"sanjuandelacosta": 10306,
+"lonquimay": 9205,
+"sanpablo": 10307,
+"lossauces": 9206,
+"chaiten": 10401,
+"lumaco": 9207,
+"futaleufu": 10402,
+"puren": 9208,
+"hualaihue": 10403,
+"renaico": 9209,
+"palena": 10404,
+"traiguen": 9210,
+"valdivia": 10501,
+"victoria": 9211,
+"corral": 10502,
+"puertomontt": 10101,
+"futrono": 10503,
+"calbuco": 10102,
+"launion": 10504,
+"cochamo": 10103,
+"lagoranco": 10505,
+"fresia": 10104,
+"lanco": 10506,
+"loslagos": 10507,
+"estacioncentral": 13106,
+"mafil": 10508,
+"huechuraba": 13107,
+"mariquina": 10509,
+"independencia": 13108,
+"paillaco": 10510,
+"lacisterna": 13109,
+"panguipulli": 10511,
+"laflorida": 13110,
+"riobueno": 10512,
+"lagranja": 13111,
+"coihaique": 11101,
+"lapintana": 13112,
+"lagoverde": 11102,
+"lareina": 13113,
+"aisen": 11201,
+"lascondes": 13114,
+"cisnes": 11202,
+"lobarnechea": 13115,
+"guaitecas": 11203,
+"loespejo": 13116,
+"cochrane": 11301,
+"loprado": 13117,
+"ohiggins": 11302,
+"macul": 13118,
+"tortel": 11303,
+"maipu": 13119,
+"chilechico": 11401,
+"nunoa": 13120,
+"rioibanez": 11402,
+"pedroaguirrecerda": 13121,
+"puntaarenas": 12101,
+"penalolen": 13122,
+"lagunablanca": 12102,
+"providencia": 13123,
+"rioverde": 12103,
+"pudahuel": 13124,
+"sangregorio": 12104,
+"quilicura": 13125,
+"cabodehorno": 12201,
+"quintanormal": 13126,
+"antartica": 12202,
+"recoleta": 13127,
+"porvenir": 12301,
+"renca": 13128,
+"primavera": 12302,
+"sanjoaquin": 13129,
+"timaukel": 12303,
+"sanmiguel": 13130,
+"natales": 12401,
+"sanramon": 13131,
+"torresdelpaine": 12402,
+"vitacura": 13132,
+"santiago": 13101,
+"puentealto": 13201,
+"cerrillos": 13102,
+"pirque": 13202,
+"cerronavia": 13103,
+"sanjosedemaipo": 13203,
+"conchali": 13104,
+"colina": 13301,
+"elbosque": 13105,
+"lampa": 13302,
+"tiltil": 13303,
+"sanbernardo": 13401,
+"buin": 13402,
+"caleradetango": 13403,
+"paine": 13404,
+"melipilla": 13501,
+"alhue": 13502,
+"curacavi": 13503,
+"mariapinto": 13504,
+"sanpedro": 13505,
+"talagante": 13601,
+"elmonte": 13602,
+"islademaipo": 13603,
+"padrehurtado": 13604,
+"penaflor": 13605,
+"arica": 15101,
+"llaillay": 5703,
+"sanvicentedetaguatagua": 6117,
+"cabodehornos": 12201,
+"coyhaique": 11101,
+"aysen": 11201
+},
+"ipsPreviredADt": {
+"0104": 88,
+"0106": 89,
+"1001": 90,
+"0201": 1,
+"0801": 91,
+"0202": 2,
+"0802": 92,
+"0203": 3,
+"0803": 93,
+"0214": 4,
+"0804": 94,
+"0221": 5,
+"2301": 95,
+"0234": 6,
+"2302": 96,
+"2201": 7,
+"1101": 97,
+"2202": 8,
+"1801": 98,
+"1601": 9,
+"1802": 99,
+"1602": 10,
+"1803": 100,
+"1202": 11,
+"2101": 101,
+"1203": 12,
+"2102": 102,
+"1204": 13,
+"2401": 103,
+"1205": 14,
+"2402": 104,
+"1207": 15,
+"0901": 105,
+"1401": 16,
+"0902": 106,
+"1402": 17,
+"0701": 107,
+"1403": 18,
+"0702": 108,
+"1404": 19,
+"0703": 109,
+"1405": 20,
+"0704": 110,
+"1406": 21,
+"1407": 22,
+"1408": 23,
+"1411": 24,
+"1412": 25,
+"1413": 26,
+"1414": 27,
+"1415": 28,
+"1416": 29,
+"1417": 30,
+"1418": 31,
+"1421": 32,
+"1422": 33,
+"1423": 34,
+"1424": 35,
+"1425": 36,
+"1426": 37,
+"1431": 38,
+"1432": 39,
+"1433": 40,
+"1434": 41,
+"1301": 42,
+"1302": 43,
+"1303": 44,
+"1305": 45,
+"1306": 46,
+"1308": 47,
+"1309": 48,
+"1310": 49,
+"1311": 50,
+"1312": 51,
+"1321": 52,
+"1322": 53,
+"1323": 54,
+"1325": 55,
+"1326": 56,
+"1328": 57,
+"1329": 58,
+"1330": 59,
+"1331": 60,
+"1332": 61,
+"1338": 62,
+"0501": 63,
+"0503": 64,
+"0514": 65,
+"0521": 66,
+"0534": 67,
+"0601": 68,
+"0602": 69,
+"0603": 70,
+"0604": 71,
+"0605": 72,
+"0606": 73,
+"0608": 74,
+"1501": 75,
+"1502": 76,
+"1503": 77,
+"1901": 78,
+"1701": 79,
+"1702": 80,
+"1703": 81,
+"1704": 82,
+"2001": 83,
+"2002": 84,
+"0101": 85,
+"0102": 86,
+"0103": 87
+}
+}

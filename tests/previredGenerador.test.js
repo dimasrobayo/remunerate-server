@@ -269,6 +269,12 @@ describe('lineasTrabajador — errores', () => {
         expect(campo(l, 29)).toBe('0'); // sin SIS
     });
 
+    test('descuento legal clasificado como haber en la plantilla', () => {
+        const c = ctx();
+        c.liquidacion.templates = c.liquidacion.templates.map(t => (t.sysConcept.remunerationBook.code === '3141' ? { ...t, payroll_templates_type: 2 } : t));
+        expect(lineasTrabajador(c).errores.join()).toMatch(/clasificado como haber/);
+    });
+
     test('sexo sin informar', () => {
         const c = ctx();
         c.empleado.gender = '';
