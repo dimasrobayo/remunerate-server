@@ -8,6 +8,7 @@
 const { lineasTrabajador, armarArchivo, separarRut } = require('../utils/previred/generador');
 const { nombrePeriodo, isValidPeriodo } = require('../utils/procesoService');
 const { cargarLiquidacionesAprobadas, agruparPorEmpresa } = require('../utils/nominaPeriodo');
+const { registrarEvento } = require('../utils/periodoCerrado');
 
 const leerPeriodo = (query) => {
     const year = parseInt(query.year, 10);
@@ -98,6 +99,7 @@ const descargar = async (req, res) => {
         const rut = separarRut(empresa.national_identifier).numero || companyId;
         const filename = `Previred_${rut}_${String(periodo.month).padStart(2, '0')}${periodo.year}.txt`;
 
+        await registrarEvento(req.db, { ...periodo, tipo: 'archivo_previred', companyId, userId: req.user?.id || null, detalle: `${filename} · ${trabajadores.length} trabajadores` });
         res.setHeader('Content-Type', 'text/plain; charset=ISO-8859-1');
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         return res.send(Buffer.from(contenido, 'latin1'));

@@ -589,3 +589,34 @@ describe('calcularLiquidacion — empleador (accidentes y CCAF)', () => {
         expect(resumen.salud).toMatchObject({ institucion: 'isapre', total: 117000, obligatoria: 70000, adicional: 47000 });
     });
 });
+
+// ─── Tasas AFP del período (Previred) y aporte del empleador ─────────────────
+
+describe('calcularLiquidacion — tasas AFP del período', () => {
+    const sueldo = { sueldo_base: 1000000, tipo_contrato: 'indefinido', fecha_inicio: '2024-01-01' };
+    const afp = { name: 'AFP Provida', value: 11.45, equivalencia_previred: '08' };
+    const conTasas = { ...parametros, tasasAfp: { '08': { nombre: 'Provida', trabajador: 11.40, empleador: 0.1 } } };
+
+    test('usa la tasa del período de Previred por sobre la de Instituciones', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afp, saludInstitution, {}, conTasas);
+        expect(monto(templates, '3141')).toBe(114000);
+        expect(resumen.tasaAfp).toEqual({ trabajador: 11.40, empleador: 0.1, origen: 'previred' });
+    });
+
+    test('aporte del empleador 0,1% para trabajadores activos', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afp, saludInstitution, {}, conTasas);
+        expect(resumen.aportesEmpleador.afpEmpleador).toBe(1000);
+    });
+
+    test('pensionado que cotiza: sin aporte del empleador', () => {
+        const { resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, { ...healthPension, tipo_trabajador: 1 }, generalValues, afp, saludInstitution, {}, conTasas);
+        expect(resumen.aportesEmpleador.afpEmpleador).toBe(0);
+    });
+
+    test('sin tabla del período: usa Instituciones y lo informa como faltante', () => {
+        const { templates, resumen } = calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, generalValues, afp, saludInstitution, {}, parametros);
+        expect(monto(templates, '3141')).toBe(114500);
+        expect(resumen.tasaAfp.origen).toBe('institucion');
+        expect(resumen.aportesEmpleador.faltantes).toContain('tasas_afp');
+    });
+});

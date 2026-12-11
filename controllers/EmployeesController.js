@@ -8,6 +8,25 @@ const UserHealthPension = require('../models/UserHealthPension');
 const UserPaymentMethod = require('../models/UserPaymentMethod');
 
 /**
+ * El FUN y el plan (moneda, UF, pesos) son del contrato con una Isapre. Si la institución de salud
+ * es Fonasa (o no hay), se limpian: al volver a una Isapre se firma un contrato nuevo con otro FUN.
+ */
+const normalizarPlanSalud = async (db, healthPension) => {
+    if (!healthPension) return healthPension;
+    const institucion = healthPension.isapre_health
+        ? await db('sys_institutions').where('id', healthPension.isapre_health).first()
+        : null;
+    const esFonasa = !institucion || institucion.equivalencia_previred === '07' || /fonasa/i.test(institucion.name || '');
+    if (esFonasa) {
+        healthPension.fun = '';
+        healthPension.money = '7';
+        healthPension.uf = 0;
+        healthPension.pesos = 0;
+    }
+    return healthPension;
+};
+
+/**
  * Controller function to handle getting all user personal info records.
  * 
  * @param {Object} request The request object from Express.
@@ -136,6 +155,8 @@ const create = async (request, response) => {
             });
         }
 
+        await normalizarPlanSalud(request.db, body.healthPension);
+
         const newUser = await UserPersonalInfo.bindKnex(request.db).query().insertGraph(body, {
             relate: true,
             allowRefs: true
@@ -183,6 +204,8 @@ const update = async (request, response) => {
     } = request.body;
 
     try {
+        await normalizarPlanSalud(request.db, healthPension);
+
         // Convertir afp_date al formato correcto
         if (healthPension && healthPension.afp_date) {
             const afpDate = new Date(healthPension.afp_date);

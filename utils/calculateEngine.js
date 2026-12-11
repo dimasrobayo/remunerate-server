@@ -331,7 +331,10 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
     const ingresoMini = generalValues?.renta_minima || 0;
     const topAfp      = Math.round(generalValues?.tope_imponible_afp * uf) || 0;
     const topCesantia = Math.round(generalValues?.tope_imponible_seguro_cesantia * uf) || 0;
-    const pctAfp      = afpInstitution?.value || 0;
+    // Tasa AFP del período publicada por Previred (parámetros legales); si no hay, la de Instituciones
+    const codigoAfp   = String(afpInstitution?.equivalencia_previred || '').padStart(2, '0');
+    const tasaAfpPeriodo = parametros.tasasAfp?.[codigoAfp] || null;
+    const pctAfp      = tasaAfpPeriodo ? tasaAfpPeriodo.trabajador : (afpInstitution?.value || 0);
     const pctSalud    = saludInstitution?.value || pctSaludLegal;
 
     // Sistema antiguo (IPS / ex cajas): tope imponible propio para pensión y salud
@@ -489,8 +492,13 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
         expectativaVida:       aporte(reglas.pagaExpectativaVida, 'expectativa_vida'),
         rentabilidadProtegida: aporte(reglas.pagaRentabilidad, 'rentabilidad_protegida'),
         cesantia:              Math.round(baseImponibleCesantia * (cesantia.empleador / 100)),
+        // Aporte del empleador a la cuenta individual de la AFP (Ley 21.735): activos y pensionados
+        // por invalidez parcial en AFP, con la tasa del período
+        afpEmpleador:          reglas.pagaRentabilidad && tasaAfpPeriodo
+            ? Math.round(baseImponibleAfp * (tasaAfpPeriodo.empleador / 100)) : 0,
         accidentesTrabajo:     Math.round(baseImponibleAfp * (num(empresa.tasaAccidentes) / 100)),
     };
+    if (reglas.regimen === 'AFP' && reglas.cotizaPension && !tasaAfpPeriodo) faltantes.push('tasas_afp');
     aportesEmpleador.total = Object.values(aportesEmpleador).reduce((s, v) => s + v, 0);
     aportesEmpleador.faltantes = faltantes;
 
@@ -536,6 +544,11 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
             cesantia,
             salud,
             aportesEmpleador,
+            tasaAfp: {
+                trabajador: pctAfp,
+                empleador:  tasaAfpPeriodo ? tasaAfpPeriodo.empleador : 0,
+                origen:     tasaAfpPeriodo ? 'previred' : 'institucion',
+            },
             asignacionFamiliar: {
                 ...asignacion,
                 cargas: cargasFamiliares(healthPension),

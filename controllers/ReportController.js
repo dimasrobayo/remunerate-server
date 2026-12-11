@@ -472,9 +472,11 @@ const costoEmpleador = async (req, res) => {
                 .whereIn('mp.status', ['approved', 'paid'])
                 .select(
                     'mp.total_haberes_imponibles',
+                    'mp.total_haberes',
                     'mp.monto_horas_extra',
                     'mp.liquido_a_pagar',
                     'mp.total_descuentos',
+                    'mp.calculation_details',
                     'c.tipo_contrato',
                     'c.fecha_inicio',
                 );
@@ -483,27 +485,42 @@ const costoEmpleador = async (req, res) => {
             const parametros = rows.length ? await getParametrosLegales(year, m) : null;
 
             let totalLiquido      = 0;
+            let totalBruto        = 0;
             let totalCesantiaEmp  = 0;
             let totalMutual       = 0;
+            let totalSeguroSocial = 0;
             let count             = rows.length;
 
             for (const r of rows) {
-                const imponible = fmt(r.total_haberes_imponibles) + fmt(r.monto_horas_extra);
-                const tasaCesantia = tasasCesantia(r, parametros).empleador / 100;
-                totalLiquido     += fmt(r.liquido_a_pagar);
-                totalCesantiaEmp += Math.round(imponible * tasaCesantia);
-                totalMutual      += Math.round(imponible * (tasaMutual / 100));
+                let ap = null;
+                try { ap = JSON.parse(r.calculation_details || '{}').resumen?.aportesEmpleador || null; } catch (_) { ap = null; }
+                totalLiquido += fmt(r.liquido_a_pagar);
+                totalBruto   += fmt(r.total_haberes);
+                if (ap) {
+                    // Liquidaciones del motor actual: aportes calculados con la empresa y las tasas del mes
+                    totalCesantiaEmp  += fmt(ap.cesantia);
+                    totalMutual       += fmt(ap.accidentesTrabajo);
+                    totalSeguroSocial += fmt(ap.sis) + fmt(ap.expectativaVida) + fmt(ap.rentabilidadProtegida) + fmt(ap.afpEmpleador);
+                } else {
+                    // Liquidaciones antiguas: estimación sobre haberes imponibles
+                    const imponible = fmt(r.total_haberes_imponibles) + fmt(r.monto_horas_extra);
+                    totalCesantiaEmp += Math.round(imponible * (tasasCesantia(r, parametros).empleador / 100));
+                    totalMutual      += Math.round(imponible * (tasaMutual / 100));
+                }
             }
 
-            const totalCostoEmpleador = totalLiquido + totalCesantiaEmp + totalMutual;
+            // Costo del empleador = remuneración bruta (incluye lo que se descuenta al trabajador) + aportes
+            const totalCostoEmpleador = totalBruto + totalCesantiaEmp + totalMutual + totalSeguroSocial;
 
             resultado.push({
                 month: m,
                 label: MONTHS[m - 1],
                 count,
                 totalLiquido,
+                totalBruto,
                 totalCesantiaEmp,
                 totalMutual,
+                totalSeguroSocial,
                 totalCostoEmpleador,
             });
         }

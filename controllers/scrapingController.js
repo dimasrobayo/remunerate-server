@@ -2,8 +2,10 @@ const axios = require('axios');
 const cheerio = require('cheerio');
 const {
   MESES, nombrePeriodo, isValidPeriodo, getCurrentProceso, getGeneralValues, saveGeneralValues,
+  shiftMonth, validarIndicadores,
 } = require('../utils/procesoService');
-const { saveAsignacionFamiliar } = require('../utils/parametrosLegales');
+const { saveAsignacionFamiliar, saveTasasAfp } = require('../utils/parametrosLegales');
+const { extraerTextoPdf, parsePdfTexto, parseTasasAfpHtml, enlacePdfArchivo } = require('../utils/previred/indicadores');
 
 const PREVIRED_URL = 'https://www.previred.com/indicadores-previsionales/';
 
@@ -164,7 +166,7 @@ const parsePrevired = (html) => {
     });
   });
 
-  return { indicators, periodo, asignacionFamiliar: parseAsignacionFamiliar($) };
+  return { indicators, periodo, asignacionFamiliar: parseAsignacionFamiliar($), tasasAfp: parseTasasAfpHtml($) };
 };
 
 /**
@@ -179,7 +181,44 @@ const getValoresPrevired = async (req, res) => {
       headers: { 'User-Agent': 'Mozilla/5.0' }
     });
 
-    const { indicators, periodo: periodoPrevired, asignacionFamiliar } = parsePrevired(data);
+    // Período destino: el enviado o el mes de proceso. La página muestra solo el último período
+    // publicado; para otro mes se lee el PDF del archivo histórico de Previred ("Años anteriores").
+    const proceso = await getCurrentProceso(req.db);
+    const periodo = await resolvePeriodo(req.db, req.body || {});
+    if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
+    const destino = nombrePeriodo(periodo.year, periodo.month);
+
+    const pagina = parsePrevired(data);
+    let { indicators, asignacionFamiliar, tasasAfp } = pagina;
+    let fuente = 'la página de indicadores de Previred';
+
+    const esPaginaActual = pagina.periodo && pagina.periodo.year === periodo.year && pagina.periodo.month === periodo.month;
+    if (!esPaginaActual) {
+      const href = enlacePdfArchivo(cheerio.load(data), periodo);
+      if (!href) {
+        const posterior = pagina.periodo && (periodo.year * 12 + periodo.month) > (pagina.periodo.year * 12 + pagina.periodo.month);
+        return res.status(404).json({
+          success: false,
+          message: posterior
+            ? `Previred aún no publica los indicadores de ${destino} (el último publicado es ${nombrePeriodo(pagina.periodo.year, pagina.periodo.month)}; se publican alrededor del día 9 del mes siguiente). Ingréselos a mano o vuelva a intentar más adelante.`
+            : `No se encontró el documento de ${destino} en el archivo histórico de Previred. Ingrese los valores a mano.`,
+        });
+      }
+      const pdf = await axios.get(new URL(href, PREVIRED_URL).toString(), {
+        timeout: 20000, responseType: 'arraybuffer', headers: { 'User-Agent': 'Mozilla/5.0' },
+      });
+      const leido = parsePdfTexto(await extraerTextoPdf(Buffer.from(pdf.data)));
+      if (!leido.periodo || leido.periodo.year !== periodo.year || leido.periodo.month !== periodo.month) {
+        return res.status(422).json({ success: false, message: `El documento de Previred no corresponde a ${destino}. Ingrese los valores a mano.` });
+      }
+      ({ indicators, asignacionFamiliar, tasasAfp } = leido);
+      fuente = `el PDF oficial de Previred de ${destino}`;
+    }
+
+    // Un valor fuera de rango indica que el documento cambió de formato: se descarta (queda como faltante)
+    for (const campo of Object.keys(indicators)) {
+      if (validarIndicadores({ [campo]: indicators[campo] }).errores.length) delete indicators[campo];
+    }
 
     // Identificar campos obtenidos y faltantes
     const obtained = Object.keys(SCRAPE_FIELDS).filter(f => indicators[f] !== undefined);
@@ -195,8 +234,6 @@ const getValoresPrevired = async (req, res) => {
       });
     }
 
-    const proceso = await getCurrentProceso(req.db);
-    const periodo = periodoPrevired || { year: proceso.year, month: proceso.month };
     const esMesProceso = periodo.year === proceso.year && periodo.month === proceso.month;
 
     // Guardar solo los campos obtenidos (los demás se conservan o se copian del período más cercano)
@@ -206,11 +243,23 @@ const getValoresPrevired = async (req, res) => {
 
     const hasMissing = missing.length > 0;
     const missingLabels = missing.map(f => SCRAPE_FIELDS[f]);
-    const destino = nombrePeriodo(periodo.year, periodo.month);
 
     let message = hasMissing
-      ? `Valores de ${destino} actualizados parcialmente. No se encontraron: ${missingLabels.join(', ')}. Verifique e ingrese manualmente.`
-      : `Indicadores de ${destino} obtenidos y actualizados exitosamente.`;
+      ? `Valores de ${destino} actualizados parcialmente desde ${fuente}. No se encontraron: ${missingLabels.join(', ')}. Verifique e ingrese manualmente.`
+      : `Indicadores de ${destino} obtenidos desde ${fuente}.`;
+
+    // Tasas de cotización AFP del período (BD central): nueva vigencia solo si cambian
+    if (tasasAfp) {
+      try {
+        const r = await saveTasasAfp(periodo.year, periodo.month, tasasAfp);
+        if (r.actualizado) message += ` Tasas de AFP actualizadas para ${destino}.`;
+      } catch (error) {
+        console.error('Error al guardar tasas AFP:', error.message);
+        message += ' No se pudieron actualizar las tasas de AFP.';
+      }
+    } else {
+      message += ' No se encontró la tabla de tasas AFP; se mantienen las vigentes.';
+    }
 
     // Asignación familiar: parámetro legal nacional (BD central). Solo se crea una
     // nueva vigencia si los montos publicados cambiaron.
@@ -228,7 +277,7 @@ const getValoresPrevired = async (req, res) => {
     }
 
     if (!esMesProceso) {
-      message += ` Atención: Previred publica ${destino}, distinto del mes de proceso (${nombrePeriodo(proceso.year, proceso.month)}).`;
+      message += ` Atención: ${destino} no es el mes de proceso (${nombrePeriodo(proceso.year, proceso.month)}).`;
     }
 
     return res.status(200).json({
@@ -277,11 +326,19 @@ const updateValoresPrevired = async (req, res) => {
       return res.status(400).json({ success: false, message: 'UF y UTM son requeridos.' });
     }
 
+    const prev = shiftMonth(periodo.year, periodo.month, -1);
+    const anterior = await getGeneralValues(req.db, prev.year, prev.month);
+    const { errores, advertencias } = validarIndicadores(req.body, anterior);
+    if (errores.length) {
+      return res.status(422).json({ success: false, message: errores.join(' '), errores });
+    }
+
     const record = await saveGeneralValues(req.db, periodo.year, periodo.month, req.body, 'manual');
 
     return res.status(200).json({
       success: true,
       message: `Indicadores de ${nombrePeriodo(periodo.year, periodo.month)} guardados exitosamente.`,
+      advertencias,
       data: record,
     });
   } catch (error) {

@@ -23,6 +23,59 @@ const NULLABLE_FIELDS = ['value_uf_anterior', 'expectativa_vida', 'rentabilidad_
 
 const nombrePeriodo = (year, month) => `${MESES[month]} ${year}`;
 
+/**
+ * Rangos posibles de cada indicador. Fuera de rango es casi seguro un error de digitación
+ * (ej. UTM 72,15 en vez de 72.151) y se rechaza: un valor así multiplica el impuesto por mil.
+ */
+const RANGOS = {
+    value_uf:                       { min: 10000,  max: 200000,  etiqueta: 'UF' },
+    value_uf_anterior:              { min: 10000,  max: 200000,  etiqueta: 'UF mes anterior' },
+    value_utm:                      { min: 10000,  max: 500000,  etiqueta: 'UTM' },
+    renta_minima:                   { min: 100000, max: 5000000, etiqueta: 'Ingreso mínimo' },
+    escala_1a:                      { min: 0,      max: 5000000, etiqueta: 'Escala 1 A' },
+    tope_imponible_afp:             { min: 10,     max: 500,     etiqueta: 'Tope AFP (UF)' },
+    tope_imponible_seguro_cesantia: { min: 10,     max: 500,     etiqueta: 'Tope cesantía (UF)' },
+    tope_imponible_sistema_antiguo: { min: 10,     max: 500,     etiqueta: 'Tope sistema antiguo (UF)' },
+    seguro_invalidez_sobrevivencia: { min: 0,      max: 10,      etiqueta: 'SIS (%)' },
+    expectativa_vida:               { min: 0,      max: 10,      etiqueta: 'Expectativa de Vida (%)' },
+    rentabilidad_protegida:         { min: 0,      max: 10,      etiqueta: 'Rentabilidad Protegida (%)' },
+    pct_ccaf_salud:                 { min: 0,      max: 7,       etiqueta: 'CCAF del 7% salud (%)' },
+};
+// Indicadores que mes a mes cambian poco: una variación mayor se advierte (no se bloquea)
+const VARIACION_MAXIMA = { value_uf: 0.05, value_utm: 0.05, renta_minima: 0.15 };
+
+/**
+ * Valida indicadores antes de guardarlos.
+ * @param {Object} valores   indicadores a guardar (solo los presentes se validan)
+ * @param {Object} anterior  indicadores del mes anterior (para advertir variaciones), o null
+ * @returns {{ errores: string[], advertencias: string[] }}
+ */
+const validarIndicadores = (valores, anterior = null) => {
+    const errores = [];
+    const advertencias = [];
+    const fmt = (n) => Number(n).toLocaleString('es-CL', { maximumFractionDigits: 2 });
+    for (const [campo, r] of Object.entries(RANGOS)) {
+        const v = valores[campo];
+        if (v === undefined || v === null || v === '') continue;
+        const n = parseFloat(v);
+        if (isNaN(n) || n < r.min || n > r.max) {
+            errores.push(`${r.etiqueta}: ${isNaN(n) ? 'valor no numérico' : fmt(n)} está fuera del rango posible (${fmt(r.min)} a ${fmt(r.max)}). Revise si faltan o sobran dígitos.`);
+        }
+    }
+    if (anterior) {
+        for (const [campo, max] of Object.entries(VARIACION_MAXIMA)) {
+            const v = parseFloat(valores[campo]);
+            const a = parseFloat(anterior[campo]);
+            if (!v || !a) continue;
+            const variacion = (v - a) / a;
+            if (Math.abs(variacion) > max) {
+                advertencias.push(`${RANGOS[campo].etiqueta} varía ${fmt(variacion * 100)} % respecto del mes anterior (${fmt(a)} → ${fmt(v)}). Verifique el valor.`);
+            }
+        }
+    }
+    return { errores, advertencias };
+};
+
 /** Suma `delta` meses a un período. shiftMonth(2026, 12, 1) → { year: 2027, month: 1 } */
 const shiftMonth = (year, month, delta) => {
     const index = year * 12 + (month - 1) + delta;
@@ -183,6 +236,7 @@ const listProcesos = async (db) => {
 module.exports = {
     MESES,
     VALUE_FIELDS,
+    validarIndicadores,
     nombrePeriodo,
     shiftMonth,
     isValidPeriodo,

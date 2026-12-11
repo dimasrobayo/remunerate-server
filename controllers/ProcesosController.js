@@ -3,6 +3,7 @@ const {
 } = require('../utils/procesoService');
 const { calcularLiquidacion } = require('./LiquidationController');
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
+const { asegurarAbierto, responderSiCerrado } = require('../utils/periodoCerrado');
 
 /** Respuesta común: mes de proceso + sus indicadores */
 const procesoPayload = (proceso, generalValues) => ({
@@ -94,6 +95,7 @@ const actualizar = async (req, res) => {
         const proceso = await getCurrentProceso(req.db);
         const { year, month } = proceso;
         const nombre = nombrePeriodo(year, month);
+        await asegurarAbierto(req.db, year, month);
 
         const generalValues = await getGeneralValues(req.db, year, month);
         if (!generalValues) {
@@ -125,6 +127,7 @@ const actualizar = async (req, res) => {
             data: { total: drafts.length, recalculadas, errores },
         });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al actualizar los datos del proceso.', error: error.message });
     }
 };

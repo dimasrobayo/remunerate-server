@@ -1,3 +1,4 @@
+const { asegurarAbierto, responderSiCerrado } = require('../utils/periodoCerrado');
 /**
  * Control de Asistencia — Opción A
  * Registra ausencias y atrasos por empleado/mes.
@@ -29,6 +30,7 @@ const index = async (req, res) => {
 
         return res.status(200).json({ success: true, data });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al listar asistencia.', error: error.message });
     }
 };
@@ -42,6 +44,7 @@ const byEmployee = async (req, res) => {
             .orderBy([{ column: 'year', order: 'desc' }, { column: 'month', order: 'desc' }]);
         return res.status(200).json({ success: true, data: rows });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -53,6 +56,8 @@ const create = async (req, res) => {
         if (!user_personal_info_id || !year || !month || !tipo) {
             return res.status(400).json({ success: false, message: 'Empleado, año, mes y tipo son requeridos.' });
         }
+
+        await asegurarAbierto(req.db, year, month);
         if (tipo === 'ausencia' && (!dias || parseFloat(dias) <= 0)) {
             return res.status(400).json({ success: false, message: 'Debe indicar los días de ausencia.' });
         }
@@ -75,6 +80,7 @@ const create = async (req, res) => {
         const record = await req.db('user_asistencia').where('id', id).first();
         return res.status(201).json({ success: true, message: 'Registro creado.', data: record });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al crear registro.', error: error.message });
     }
 };
@@ -86,6 +92,7 @@ const update = async (req, res) => {
 
         const existing = await req.db('user_asistencia').where('id', id).whereNull('deleted_at').first();
         if (!existing) return res.status(404).json({ success: false, message: 'Registro no encontrado.' });
+        await asegurarAbierto(req.db, existing.year, existing.month);
 
         await req.db('user_asistencia').where('id', id).update({
             tipo,
@@ -99,6 +106,7 @@ const update = async (req, res) => {
         const record = await req.db('user_asistencia').where('id', id).first();
         return res.status(200).json({ success: true, message: 'Actualizado.', data: record });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al actualizar.', error: error.message });
     }
 };
@@ -108,10 +116,12 @@ const destroy = async (req, res) => {
         const { id } = req.params;
         const existing = await req.db('user_asistencia').where('id', id).whereNull('deleted_at').first();
         if (!existing) return res.status(404).json({ success: false, message: 'Registro no encontrado.' });
+        await asegurarAbierto(req.db, existing.year, existing.month);
 
         await req.db('user_asistencia').where('id', id).update({ deleted_at: new Date() });
         return res.status(200).json({ success: true, message: 'Eliminado.' });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al eliminar.', error: error.message });
     }
 };
@@ -134,6 +144,7 @@ const resumenPeriodo = async (req, res) => {
 
         return res.status(200).json({ success: true, data: { diasAusencia, minutosAtraso } });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };

@@ -32,7 +32,7 @@ const vigenteDesde = (db) => db.raw("DATE_FORMAT(vigente_desde, '%Y-%m-%d') as v
 /**
  * Arma el objeto de parámetros a partir de las filas vigentes (función pura).
  */
-const buildParametros = (fecha, { legales = [], impuesto = [], asignacion = [] }) => {
+const buildParametros = (fecha, { legales = [], impuesto = [], asignacion = [], afp = [] }) => {
     const valores  = {};
     const vigencias = {};
     for (const row of legales) {
@@ -72,19 +72,35 @@ const buildParametros = (fecha, { legales = [], impuesto = [], asignacion = [] }
         }
     }
 
+    // Tasas AFP del período por código Previred: { '08': { nombre, trabajador, empleador } }
+    let tasasAfp = null;
+    if (afp.length) {
+        tasasAfp = {};
+        for (const r of afp) {
+            tasasAfp[r.codigo] = {
+                nombre:     r.nombre,
+                trabajador: parseFloat(r.tasa_trabajador) || 0,
+                empleador:  parseFloat(r.tasa_empleador) || 0,
+            };
+        }
+    }
+
     return {
         fecha,
         valores,
         impuestoUnico,
         asignacionFamiliar,
+        tasasAfp,
         vigencias: {
             valores:            vigencias,
             impuestoUnico:      impuesto[0].vigente_desde,
             asignacionFamiliar: asignacion[0]?.vigente_desde || null,
+            tasasAfp:           afp[0]?.vigente_desde || null,
         },
         fuentes: {
             impuestoUnico:      impuesto[0].fuente || null,
             asignacionFamiliar: asignacion[0]?.fuente || null,
+            tasasAfp:           afp[0]?.fuente || null,
         },
     };
 };
@@ -112,13 +128,14 @@ const getParametrosLegales = async (year, month, db = centralDb) => {
     const cached = cache.get(fecha);
     if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.data;
 
-    const [legales, impuesto, asignacion] = await Promise.all([
+    const [legales, impuesto, asignacion, afp] = await Promise.all([
         db('param_legales').where('vigente_desde', '<=', fecha).select('clave', 'valor', vigenteDesde(db)),
         filasVigentes(db, 'param_impuesto_unico', fecha),
         filasVigentes(db, 'param_asignacion_familiar', fecha),
+        filasVigentes(db, 'param_tasas_afp', fecha),
     ]);
 
-    const data = buildParametros(fecha, { legales, impuesto, asignacion });
+    const data = buildParametros(fecha, { legales, impuesto, asignacion, afp });
     cache.set(fecha, { at: Date.now(), data });
     return data;
 };
@@ -160,7 +177,38 @@ const saveAsignacionFamiliar = async (year, month, tramos, db = centralDb) => {
     return { actualizado: true, vigente_desde: fecha };
 };
 
+/**
+ * Registra las tasas AFP leídas desde Previred para un período (nueva vigencia solo si cambian).
+ * @param {Object} tasas { '08': { nombre, trabajador, empleador }, ... }
+ */
+const saveTasasAfp = async (year, month, tasas, origen = 'previred', db = centralDb) => {
+    const fecha = fechaPeriodo(year, month);
+    const codigos = Object.keys(tasas || {});
+    if (codigos.length < 5) throw new ParametrosLegalesError('Tabla de tasas AFP incompleta.');
+
+    const actuales = await filasVigentes(db, 'param_tasas_afp', fecha);
+    const iguales = actuales.length === codigos.length && actuales.every(r => {
+        const t = tasas[r.codigo];
+        return t && parseFloat(r.tasa_trabajador) === t.trabajador && parseFloat(r.tasa_empleador) === t.empleador;
+    });
+    if (iguales) return { actualizado: false, vigente_desde: actuales[0].vigente_desde };
+
+    const filas = codigos.map(codigo => ({
+        vigente_desde:   fecha,
+        codigo,
+        nombre:          tasas[codigo].nombre,
+        tasa_trabajador: tasas[codigo].trabajador,
+        tasa_empleador:  tasas[codigo].empleador,
+        origen,
+        fuente:          `Previred, remuneraciones ${String(month).padStart(2, '0')}-${year}`,
+    }));
+    await db('param_tasas_afp').insert(filas).onConflict(['vigente_desde', 'codigo']).merge();
+    clearCache();
+    return { actualizado: true, vigente_desde: fecha };
+};
+
 module.exports = {
+    saveTasasAfp,
     getParametrosLegales,
     buildParametros,
     saveAsignacionFamiliar,

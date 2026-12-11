@@ -169,8 +169,8 @@ const filaTrabajador = (ctx) => {
     sumar(4151, ap.cesantia);
     sumar(4152, ap.accidentesTrabajo);
     sumar(4155, ap.sis);
-    if (ap.expectativaVida || ap.rentabilidadProtegida) {
-        advertencias.push('Los aportes de Expectativa de Vida y Rentabilidad Protegida (Ley 21.735) no tienen código en el manual LRE vigente: no se incluyen en el archivo.');
+    if (ap.expectativaVida || ap.rentabilidadProtegida || ap.afpEmpleador) {
+        advertencias.push('Los aportes del empleador de la Ley 21.735 (Expectativa de Vida, Rentabilidad Protegida y 0,1% a la AFP) no tienen código en el manual LRE vigente: no se incluyen en el archivo.');
     }
 
     // Conceptos 2xxx-4xxx: obligatorios con 0, opcionales vacíos si no hay monto

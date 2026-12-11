@@ -239,7 +239,8 @@ const lineasTrabajador = (ctx) => {
         errores.push('Trabajador en AFP con renta imponible o cotización en 0.');
     }
 
-    const fun = String(healthPension.fun || '').trim().slice(0, 16);
+    // FUN del mes: copia guardada en la liquidación; si es anterior a esa copia, el de la ficha actual
+    const fun = String((liq.saludPlan ? liq.saludPlan.fun : healthPension.fun) || '').trim().slice(0, 16);
     if (!esFonasa && !fun) advertencias.push('Isapre sin número de FUN.');
 
     const cotizaIsapre = !esFonasa;
@@ -265,7 +266,9 @@ const lineasTrabajador = (ctx) => {
     const cotizaAfp = regimen === 'AFP' && ![2, 8].includes(tipoTrabajador);
     set(26, codigoAfp || '00');
     set(27, entero(cotizaAfp || ap.sis > 0 || ap.expectativaVida > 0 ? baseAfp : 0));
-    set(28, entero(regimen === 'AFP' ? cotizacionPension : 0));
+    // Total a pagar a la AFP: cotización del trabajador + aporte del empleador a la cuenta individual
+    // (Ley 21.735, columna "Total a Pagar" de los indicadores de Previred)
+    set(28, entero(regimen === 'AFP' ? cotizacionPension + (ap.afpEmpleador || 0) : 0));
     set(29, entero(ap.sis));
     set(30, '0'); set(31, '0'); set(32, '00,00'); set(33, '0'); set(34, '0');
     set(35, ''); set(36, ''); set(37, ''); set(38, '00,00'); set(39, '0');

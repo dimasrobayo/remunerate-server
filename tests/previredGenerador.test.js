@@ -175,6 +175,29 @@ describe('lineasTrabajador — Isapre y empresa sin CCAF ni mutual', () => {
     });
 });
 
+describe('lineasTrabajador — aporte del empleador a la AFP (Ley 21.735)', () => {
+    test('campo 28 = cotización del trabajador + 0,1% del empleador', () => {
+        const c = ctx();
+        c.liquidacion.resumen = { ...c.liquidacion.resumen, aportesEmpleador: { ...c.liquidacion.resumen.aportesEmpleador, afpEmpleador: 1000 } };
+        expect(lineasTrabajador(c).lineas[0][27]).toBe(String(112700 + 1000));
+    });
+});
+
+describe('lineasTrabajador — FUN del mes', () => {
+    const isapre = { salud: COLMENA, hp: { money: 'uf', uf: '3', fun: 'FUN-ACTUAL' } };
+
+    test('usa el FUN guardado en la liquidación, no el de la ficha actual', () => {
+        const c = ctx(isapre);
+        c.liquidacion.saludPlan = { fun: 'FUN-DEL-MES' };
+        expect(lineasTrabajador(c).lineas[0][75]).toBe('FUN-DEL-MES');
+    });
+
+    test('liquidaciones sin copia del plan usan el FUN de la ficha', () => {
+        const c = ctx(isapre);
+        expect(lineasTrabajador(c).lineas[0][75]).toBe('FUN-ACTUAL');
+    });
+});
+
 // ─── Movimientos de personal ─────────────────────────────────────────────────
 
 describe('lineasTrabajador — movimientos de personal', () => {

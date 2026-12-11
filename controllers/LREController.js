@@ -10,6 +10,7 @@ const { filaTrabajador, armarCsv, nombreArchivo } = require('../utils/lre/genera
 const { cargarLiquidacionesAprobadas, agruparPorEmpresa } = require('../utils/nominaPeriodo');
 const { nombrePeriodo } = require('../utils/procesoService');
 const { leerPeriodo } = require('./PreviredController');
+const { registrarEvento } = require('../utils/periodoCerrado');
 
 const prepararFilas = async (db, periodo, companyId = null) => {
     const items = await cargarLiquidacionesAprobadas(db, periodo, companyId);
@@ -77,6 +78,7 @@ const generateLRE = async (req, res) => {
         }
 
         const contenido = armarCsv(filas.map(f => f.valores));
+        await registrarEvento(req.db, { ...periodo, tipo: 'archivo_lre', companyId, userId: req.user?.id || null, detalle: `${nombreArchivo(empresa.national_identifier, periodo)} · ${filas.length} trabajadores` });
         res.setHeader('Content-Type', 'text/csv; charset=windows-1252');
         res.setHeader('Content-Disposition', `attachment; filename="${nombreArchivo(empresa.national_identifier, periodo)}"`);
         return res.send(Buffer.from(contenido, 'latin1'));

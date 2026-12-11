@@ -32,7 +32,7 @@ const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = nul
             .whereIn('c.user_personal_info_id', ids)
             .select('c.user_personal_info_id', 'p.name as pais'),
         db('user_health_pension').whereIn('user_personal_info_id', ids),
-        db('user_finiquitos').whereIn('user_personal_info_id', ids).whereNull('deleted_at')
+        db('user_finiquitos').whereIn('user_personal_info_id', ids).whereNull('deleted_at').where('status', 'signed')
             .where('fecha_termino', '>=', inicioPeriodo),
         db('monthly_payrolls').whereIn('employee_id', ids)
             .where({ year: ant.year, month: ant.month })
@@ -78,6 +78,7 @@ const cargarLiquidacionesAprobadas = async (db, { year, month }, companyId = nul
                 afp:       details.afpInstitution,
                 salud:     details.saludInstitution,
                 contrato:  details.contract,
+                saludPlan: details.saludPlan || null,
                 totales: {
                     horasExtra:      parseFloat(liq.monto_horas_extra) || 0,
                     prestamos:       parseFloat(liq.descuento_prestamos) || 0,

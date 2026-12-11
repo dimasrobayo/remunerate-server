@@ -5,6 +5,7 @@
  * Tasa mínima legal: 1.5x (50% recargo)
  */
 
+const { asegurarAbierto, responderSiCerrado } = require('../utils/periodoCerrado');
 const n = v => parseFloat(v) || 0;
 
 /**
@@ -47,6 +48,7 @@ const index = async (req, res) => {
 
         return res.status(200).json({ success: true, data: enriched });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al listar horas extra.', error: error.message });
     }
 };
@@ -68,6 +70,7 @@ const show = async (req, res) => {
             }
         });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -82,6 +85,8 @@ const create = async (req, res) => {
         if (!user_personal_info_id || !year || !month || !horas) {
             return res.status(400).json({ success: false, message: 'empleado, year, month y horas son requeridos.' });
         }
+
+        await asegurarAbierto(req.db, year, month);
 
         if (n(horas) <= 0) {
             return res.status(400).json({ success: false, message: 'Las horas deben ser mayor a 0.' });
@@ -121,6 +126,7 @@ const create = async (req, res) => {
         const created = await req.db('user_horas_extra').where('id', id).first();
         return res.status(201).json({ success: true, message: 'Horas extra registradas.', data: created });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al registrar.', error: error.message });
     }
 };
@@ -132,6 +138,7 @@ const update = async (req, res) => {
     try {
         const row = await req.db('user_horas_extra').where('id', req.params.id).whereNull('deleted_at').first();
         if (!row) return res.status(404).json({ success: false, message: 'Registro no encontrado.' });
+        await asegurarAbierto(req.db, row.year, row.month);
         if (row.status !== 'pendiente') {
             return res.status(400).json({ success: false, message: 'Solo se pueden editar registros pendientes.' });
         }
@@ -161,6 +168,7 @@ const update = async (req, res) => {
         const updated = await req.db('user_horas_extra').where('id', req.params.id).first();
         return res.status(200).json({ success: true, message: 'Actualizado.', data: updated });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -177,10 +185,12 @@ const changeStatus = async (req, res) => {
 
         const row = await req.db('user_horas_extra').where('id', req.params.id).whereNull('deleted_at').first();
         if (!row) return res.status(404).json({ success: false, message: 'Registro no encontrado.' });
+        await asegurarAbierto(req.db, row.year, row.month);
 
         await req.db('user_horas_extra').where('id', req.params.id).update({ status, updated_at: new Date() });
         return res.status(200).json({ success: true, message: `Horas extra ${status}.` });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -192,6 +202,7 @@ const destroy = async (req, res) => {
     try {
         const row = await req.db('user_horas_extra').where('id', req.params.id).whereNull('deleted_at').first();
         if (!row) return res.status(404).json({ success: false, message: 'Registro no encontrado.' });
+        await asegurarAbierto(req.db, row.year, row.month);
         if (row.status !== 'pendiente') {
             return res.status(400).json({ success: false, message: 'Solo se pueden eliminar registros pendientes.' });
         }
@@ -199,6 +210,7 @@ const destroy = async (req, res) => {
         await req.db('user_horas_extra').where('id', req.params.id).update({ deleted_at: new Date() });
         return res.status(200).json({ success: true, message: 'Eliminado.' });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -215,6 +227,7 @@ const byEmployee = async (req, res) => {
 
         return res.status(200).json({ success: true, data: rows });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -239,6 +252,7 @@ const totalAprobado = async (req, res) => {
 
         return res.status(200).json({ success: true, data: { totalHoras, totalMonto, registros: rows } });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };
@@ -270,6 +284,7 @@ const preview = async (req, res) => {
             data: { valorHora, monto, sueldoBase: contract.sueldo_base, horasSemanales: contract.horas_semanales }
         });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error.', error: error.message });
     }
 };

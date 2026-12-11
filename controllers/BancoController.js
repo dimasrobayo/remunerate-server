@@ -1,3 +1,4 @@
+const { registrarEvento } = require('../utils/periodoCerrado');
 /**
  * Genera archivos de pago masivo para bancos chilenos.
  *
@@ -294,6 +295,7 @@ const download = async (req, res) => {
         const banco    = BANK_CODES[company.banco_codigo]?.replace(/\s+/g, '_') || 'Banco';
         const filename = `PagoBanco_${banco}_${year}_${mes}.txt`;
 
+        await registrarEvento(req.db, { year: parseInt(year, 10), month: parseInt(month, 10), tipo: 'archivo_banco', companyId: company.id, userId: req.user?.id || null, detalle: `${filename} · ${rows.length} trabajadores · formato sin validar` });
         res.setHeader('Content-Type', 'text/plain; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         return res.send('\uFEFF' + content);

@@ -5,6 +5,7 @@ const { getGeneralValues, nombrePeriodo } = require('../utils/procesoService');
 const Institutions      = require('../models/Institutions');
 const { calcularLiquidacion: calcularMotor, totalCargas, diasContratadosEnPeriodo } = require('../utils/calculateEngine');
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
+const { asegurarAbierto, responderSiCerrado, registrarEvento } = require('../utils/periodoCerrado');
 
 /**
  * Calcula la liquidación de un empleado para un período (year/month)
@@ -17,6 +18,20 @@ const calculate = async (req, res) => {
 
         if (!userId || !year || !month) {
             return res.status(400).json({ success: false, message: 'userId, year y month son requeridos.' });
+        }
+
+        await asegurarAbierto(req.db, year, month);
+
+        // Una liquidación aprobada o pagada no se recalcula (se crearía un segundo registro del mes)
+        const cerrada = await req.db('monthly_payrolls')
+            .where({ employee_id: userId, year, month })
+            .whereIn('status', ['approved', 'paid'])
+            .first();
+        if (cerrada) {
+            return res.status(422).json({
+                success: false,
+                message: `La liquidación de este colaborador para el período ya está ${cerrada.status === 'paid' ? 'pagada' : 'aprobada'}: no se recalcula.`,
+            });
         }
 
         const [employee, contract, generalValues] = await Promise.all([
@@ -168,8 +183,10 @@ const calculate = async (req, res) => {
             : null;
 
         // Días de contrato en el período: ingreso o finiquito dentro del mes
+        // Solo un finiquito firmado termina la relación laboral (el borrador es una simulación)
         const finiquito = await req.db('user_finiquitos')
             .where('user_personal_info_id', parseInt(userId))
+            .where('status', 'signed')
             .whereNull('deleted_at')
             .where('fecha_termino', '>=', periodoInicio.toISOString().slice(0, 10))
             .orderBy('fecha_termino', 'asc')
@@ -241,7 +258,16 @@ const calculate = async (req, res) => {
             employee_data:             JSON.stringify(employeeData),
             payroll_template:          JSON.stringify(calculatedTemplates),
             economic_variables:        JSON.stringify(generalValues),
-            calculation_details:       JSON.stringify({ afpInstitution, saludInstitution, contract, resumen }),
+            // saludPlan: copia del FUN y del plan del mes (la ficha puede cambiar después: Isapre ↔ Fonasa)
+            calculation_details:       JSON.stringify({
+                afpInstitution, saludInstitution, contract, resumen,
+                saludPlan: {
+                    fun:   employee.healthPension?.fun || '',
+                    money: employee.healthPension?.money || '',
+                    uf:    employee.healthPension?.uf || 0,
+                    pesos: employee.healthPension?.pesos || 0,
+                },
+            }),
             total_haberes_imponibles:  totalHaberesImponibles,
             total_haberes_exentos:     totalHaberesExentos,
             total_descuentos_legal:    totalDescuentosLegal,
@@ -282,6 +308,7 @@ const calculate = async (req, res) => {
             }
         });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al calcular la liquidación.', error: error.message });
     }
 };
@@ -350,6 +377,96 @@ const show = async (req, res) => {
 };
 
 /**
+ * Aprueba una liquidación en borrador y registra la cuota del mes de los préstamos activos.
+ * Reutilizable (aprobación individual y masiva desde Proceso del mes).
+ */
+const aprobarRegistro = async (db, record, userId = null) => {
+    const updated = await MonthlyPayroll.bindKnex(db).query().patchAndFetchById(record.id, {
+        status:        'approved',
+        approved_by:   userId,
+        approved_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    });
+
+    const prestamos = await db('user_prestamos')
+        .where({ user_personal_info_id: record.employee_id, status: 'activo' })
+        .whereNull('deleted_at');
+
+    for (const p of prestamos) {
+        const yaRegistrado = await db('user_prestamos_cuotas')
+            .where({ prestamo_id: p.id, year: record.year, month: record.month })
+            .first();
+        if (yaRegistrado) continue;
+
+        const nuevaCuota = p.cuotas_pagadas + 1;
+        const nuevoSaldo = Math.max(0, parseFloat(p.saldo_pendiente) - parseFloat(p.cuota_mensual));
+        const nuevoStatus = nuevaCuota >= p.cuotas_total ? 'pagado' : 'activo';
+
+        await db('user_prestamos_cuotas').insert({
+            prestamo_id: p.id, payroll_id: record.id,
+            numero_cuota: nuevaCuota, monto: p.cuota_mensual,
+            year: record.year, month: record.month,
+        });
+        await db('user_prestamos').where('id', p.id).update({
+            cuotas_pagadas: nuevaCuota, saldo_pendiente: nuevoSaldo,
+            status: nuevoStatus, updated_at: new Date(),
+        });
+    }
+    return updated;
+};
+
+/**
+ * Devuelve una liquidación aprobada a borrador: revierte las cuotas de préstamos que registró
+ * su aprobación (vinculadas por payroll_id) y limpia los datos de aprobación.
+ * Las pagadas no se desaprueban (el dinero ya se transfirió).
+ */
+const desaprobarRegistro = async (db, record) => {
+    const cuotas = await db('user_prestamos_cuotas').where('payroll_id', record.id);
+    for (const c of cuotas) {
+        const p = await db('user_prestamos').where('id', c.prestamo_id).first();
+        if (p) {
+            await db('user_prestamos').where('id', p.id).update({
+                cuotas_pagadas:  Math.max(0, p.cuotas_pagadas - 1),
+                saldo_pendiente: parseFloat(p.saldo_pendiente) + parseFloat(c.monto),
+                status:          'activo',
+                updated_at:      new Date(),
+            });
+        }
+        await db('user_prestamos_cuotas').where('id', c.id).delete();
+    }
+    return MonthlyPayroll.bindKnex(db).query().patchAndFetchById(record.id, {
+        status: 'draft', approved_by: null, approved_date: null,
+    });
+};
+
+/** Marca como pagada una liquidación aprobada. */
+const pagarRegistro = (db, record) => MonthlyPayroll.bindKnex(db).query().patchAndFetchById(record.id, {
+    status:    'paid',
+    paid_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
+});
+
+/**
+ * PUT /api/liquidations/:id/unapprove — vuelve una liquidación aprobada a borrador (solo administrador).
+ */
+const unapprove = async (req, res) => {
+    try {
+        const record = await MonthlyPayroll.bindKnex(req.db).query().findById(req.params.id);
+        if (!record) return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
+        await asegurarAbierto(req.db, record.year, record.month);
+        if (record.status !== 'approved') {
+            return res.status(400).json({ success: false, message: record.status === 'paid'
+                ? 'Una liquidación pagada no se puede desaprobar.'
+                : `No se puede desaprobar una liquidación en estado '${record.status}'.` });
+        }
+        const updated = await desaprobarRegistro(req.db, record);
+        await registrarEvento(req.db, { year: record.year, month: record.month, tipo: 'desaprobacion', userId: req.user?.id || null, detalle: `Liquidación ${record.id}` });
+        return res.status(200).json({ success: true, message: 'Liquidación devuelta a borrador. Las cuotas de préstamos del mes se revirtieron.', data: updated });
+    } catch (error) {
+        if (responderSiCerrado(res, error)) return;
+        return res.status(500).json({ success: false, message: 'Error al desaprobar la liquidación.', error: error.message });
+    }
+};
+
+/**
  * Aprueba una liquidación (draft → approved).
  */
 const approve = async (req, res) => {
@@ -360,44 +477,15 @@ const approve = async (req, res) => {
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
         }
+        await asegurarAbierto(req.db, record.year, record.month);
         if (record.status !== 'draft') {
             return res.status(400).json({ success: false, message: `No se puede aprobar una liquidación en estado '${record.status}'.` });
         }
 
-        const updated = await MonthlyPayroll.bindKnex(req.db).query().patchAndFetchById(id, {
-            status:        'approved',
-            approved_by:   req.user?.id || null,
-            approved_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-        });
-
-        // Registrar cuotas de préstamos activos del empleado
-        const prestamos = await req.db('user_prestamos')
-            .where({ user_personal_info_id: record.employee_id, status: 'activo' })
-            .whereNull('deleted_at');
-
-        for (const p of prestamos) {
-            const yaRegistrado = await req.db('user_prestamos_cuotas')
-                .where({ prestamo_id: p.id, year: record.year, month: record.month })
-                .first();
-            if (yaRegistrado) continue;
-
-            const nuevaCuota = p.cuotas_pagadas + 1;
-            const nuevoSaldo = Math.max(0, parseFloat(p.saldo_pendiente) - parseFloat(p.cuota_mensual));
-            const nuevoStatus = nuevaCuota >= p.cuotas_total ? 'pagado' : 'activo';
-
-            await req.db('user_prestamos_cuotas').insert({
-                prestamo_id: p.id, payroll_id: id,
-                numero_cuota: nuevaCuota, monto: p.cuota_mensual,
-                year: record.year, month: record.month,
-            });
-            await req.db('user_prestamos').where('id', p.id).update({
-                cuotas_pagadas: nuevaCuota, saldo_pendiente: nuevoSaldo,
-                status: nuevoStatus, updated_at: new Date(),
-            });
-        }
-
+        const updated = await aprobarRegistro(req.db, record, req.user?.id || null);
         return res.status(200).json({ success: true, message: 'Liquidación aprobada.', data: updated });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al aprobar la liquidación.', error: error.message });
     }
 };
@@ -413,17 +501,16 @@ const markPaid = async (req, res) => {
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
         }
+        await asegurarAbierto(req.db, record.year, record.month);
         if (record.status !== 'approved') {
             return res.status(400).json({ success: false, message: `No se puede marcar como pagada una liquidación en estado '${record.status}'.` });
         }
 
-        const updated = await MonthlyPayroll.bindKnex(req.db).query().patchAndFetchById(id, {
-            status:    'paid',
-            paid_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-        });
+        const updated = await pagarRegistro(req.db, record);
 
         return res.status(200).json({ success: true, message: 'Liquidación marcada como pagada.', data: updated });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al marcar como pagada.', error: error.message });
     }
 };
@@ -439,6 +526,7 @@ const destroy = async (req, res) => {
         if (!record) {
             return res.status(404).json({ success: false, message: 'Liquidación no encontrada.' });
         }
+        await asegurarAbierto(req.db, record.year, record.month);
         if (record.status !== 'draft') {
             return res.status(400).json({ success: false, message: 'Solo se pueden eliminar liquidaciones en estado draft.' });
         }
@@ -446,6 +534,7 @@ const destroy = async (req, res) => {
         await MonthlyPayroll.bindKnex(req.db).query().deleteById(id);
         return res.status(200).json({ success: true, message: 'Liquidación eliminada.' });
     } catch (error) {
+        if (responderSiCerrado(res, error)) return;
         return res.status(500).json({ success: false, message: 'Error al eliminar la liquidación.', error: error.message });
     }
 };
@@ -565,4 +654,4 @@ const certificado = async (req, res) => {
     }
 };
 
-module.exports = { calculate, calcularLiquidacion, index, show, approve, markPaid, destroy, history, certificado };
+module.exports = { calculate, calcularLiquidacion, aprobarRegistro, pagarRegistro, desaprobarRegistro, index, show, approve, unapprove, markPaid, destroy, history, certificado };

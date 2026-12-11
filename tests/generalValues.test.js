@@ -34,6 +34,7 @@ const valoresFixture = {
 beforeEach(() => {
     jest.clearAllMocks();
     procesoService.getCurrentProceso.mockResolvedValue(procesoNov);
+    procesoService.getGeneralValues.mockResolvedValue(null);  // sin mes anterior por defecto
 });
 
 // ─── getValoresFromDB ─────────────────────────────────────────────────────────
@@ -215,5 +216,31 @@ describe('parsePrevired', () => {
     test('sin texto de período retorna periodo null', () => {
         const { periodo } = parsePrevired('<table><tr><td>Otra cosa</td><td>1</td></tr></table>');
         expect(periodo).toBeNull();
+    });
+});
+
+// ─── validarIndicadores ──────────────────────────────────────────────────────
+
+describe('validarIndicadores', () => {
+    const { validarIndicadores } = jest.requireActual('../utils/procesoService');
+
+    test('UTM con mil veces menos (72,15) se rechaza', () => {
+        const { errores } = validarIndicadores({ value_uf: 41247.63, value_utm: 72.15 });
+        expect(errores).toHaveLength(1);
+        expect(errores[0]).toMatch(/UTM/);
+    });
+
+    test('valores reales pasan', () => {
+        expect(validarIndicadores({ value_uf: 41247.63, value_utm: 72151, renta_minima: 553553, seguro_invalidez_sobrevivencia: 1.79 }).errores).toEqual([]);
+    });
+
+    test('variación mayor a 5% respecto del mes anterior se advierte', () => {
+        const { errores, advertencias } = validarIndicadores({ value_uf: 41247.63, value_utm: 80000 }, { value_uf: 41000, value_utm: 72151 });
+        expect(errores).toEqual([]);
+        expect(advertencias.join()).toMatch(/UTM varía/);
+    });
+
+    test('porcentaje fuera de rango (ej. SIS 179) se rechaza', () => {
+        expect(validarIndicadores({ seguro_invalidez_sobrevivencia: 179 }).errores.join()).toMatch(/SIS/);
     });
 });

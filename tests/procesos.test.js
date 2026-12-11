@@ -9,6 +9,11 @@ jest.mock('../utils/procesoService', () => {
     };
 });
 jest.mock('../controllers/LiquidationController', () => ({ calcularLiquidacion: jest.fn() }));
+// El período del mes de proceso está abierto (el bloqueo de períodos cerrados se prueba en periodoCerrado.test.js)
+jest.mock('../utils/periodoCerrado', () => ({
+    ...jest.requireActual('../utils/periodoCerrado'),
+    asegurarAbierto: jest.fn().mockResolvedValue(undefined),
+}));
 
 const Procesos             = require('../controllers/ProcesosController');
 const procesoService       = require('../utils/procesoService');
