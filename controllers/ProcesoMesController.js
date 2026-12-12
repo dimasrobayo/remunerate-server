@@ -14,6 +14,8 @@ const { nombrePeriodo, isValidPeriodo, getCurrentProceso, getGeneralValues, shif
 const { calcularLiquidacion, aprobarRegistro, pagarRegistro, desaprobarRegistro } = require('./LiquidationController');
 const { asegurarAbierto, responderSiCerrado, registrarEvento } = require('../utils/periodoCerrado');
 const { getParametrosLegales } = require('../utils/parametrosLegales');
+const { cargarNovedades, resumirNovedades, diferenciasConLiquidacion, limitesMes } = require('../utils/novedades');
+const { TIPOS_LICENCIA } = require('./LicenciasController');
 
 // Validación de archivos por liquidación (incluye borradores): los errores se ven antes de aprobar.
 // Se cargan en diferido para evitar dependencias circulares entre controladores.
@@ -68,13 +70,130 @@ const trabajadoresDelPeriodo = async (db, { year, month }) => {
             .whereNull('c.deleted_at').whereNull('u.deleted_at')
             .where('c.status', 1)
             .where('c.fecha_inicio', '<=', finStr)
-            .select('u.id', 'u.name', 'u.lastname', 'u.document_number', 'c.company_id'),
+            .select('u.id', 'u.name', 'u.lastname', 'u.document_number', 'c.company_id',
+                'c.fecha_inicio as contrato_inicio', 'c.sueldo_base'),
         // Solo un finiquito firmado termina la relación laboral (el borrador es una simulación)
         db('user_finiquitos').whereNull('deleted_at').where('status', 'signed')
             .where('fecha_termino', '<', inicio).select('user_personal_info_id'),
     ]);
     const egresados = new Set(finiquitos.map(f => f.user_personal_info_id));
     return contratos.filter(c => !egresados.has(c.id));
+};
+
+const fecha = (d) => (d instanceof Date
+    ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    : String(d || '').slice(0, 10));
+const fechaCorta = (d) => fecha(d).split('-').reverse().join('/');
+const pesosCl = (v) => `$${Math.round(parseFloat(v) || 0).toLocaleString('es-CL')}`;
+// Art. 58 del Código del Trabajo: descuentos acordados por escrito (como cuotas de préstamos)
+// no pueden exceder el 15 % de la remuneración total
+const TOPE_DESCUENTO_PRESTAMOS = 0.15;
+
+/**
+ * Novedades del período por trabajador, con lo que queda pendiente antes de calcular y las
+ * liquidaciones calculadas con novedades distintas a las de hoy.
+ */
+const construirNovedades = async (db, periodo) => {
+    const { inicio, fin } = limitesMes(periodo.year, periodo.month);
+    const trabajadores = await trabajadoresDelPeriodo(db, periodo);
+    const ids = trabajadores.map(t => t.id);
+    const [registros, liquidaciones, empresas, finiquitos] = await Promise.all([
+        cargarNovedades(db, periodo, ids),
+        db('monthly_payrolls').where(periodo).whereIn('employee_id', ids.length ? ids : [0]),
+        db('sys_companies').whereNull('deleted_at').select('id', 'business_name', 'licencia_paga_carencia'),
+        db('user_finiquitos').whereIn('user_personal_info_id', ids.length ? ids : [0]).whereNull('deleted_at')
+            .whereBetween('fecha_termino', [inicio, fin]).select('user_personal_info_id', 'status', 'fecha_termino'),
+    ]);
+    const empresaPorId = Object.fromEntries(empresas.map(e => [e.id, e]));
+    const liqPorEmpleado = Object.fromEntries(liquidaciones.map(l => [l.employee_id, l]));
+
+    const filas = trabajadores.map((t) => {
+        const n = registros[t.id];
+        const empresa = empresaPorId[t.company_id];
+        const r = resumirNovedades(n, periodo, { empresaPagaCarencia: !!empresa?.licencia_paga_carencia });
+        const liq = liqPorEmpleado[t.id] || null;
+        const pendientes = [];
+        const advertencias = [];
+
+        const licenciasPendientes = n.licencias.filter(l => l.status === 'pendiente');
+        for (const l of licenciasPendientes) {
+            pendientes.push(`Licencia ${fechaCorta(l.fecha_inicio)} al ${fechaCorta(l.fecha_fin)} pendiente: no se descuenta hasta autorizarla.`);
+        }
+        const horasPendientes = n.horasExtra.filter(h => h.status === 'pendiente');
+        for (const h of horasPendientes) {
+            pendientes.push(`${parseFloat(h.horas) || 0} horas extra (${pesosCl(h.monto)}) sin aprobar: no se pagan hasta aprobarlas.`);
+        }
+        if (r.diasAusencia > 0 && r.diasLicencia > 0) {
+            advertencias.push('Tiene inasistencias y licencia en el mes: verifique que no sean los mismos días (se descontarían dos veces).');
+        }
+        const remuneracion = liq ? parseFloat(liq.total_haberes) || 0 : parseFloat(t.sueldo_base) || 0;
+        if (r.descuentoPrestamos > 0 && remuneracion > 0 && r.descuentoPrestamos > remuneracion * TOPE_DESCUENTO_PRESTAMOS) {
+            advertencias.push(`Cuotas de préstamos (${pesosCl(r.descuentoPrestamos)}) superan el 15 % de la remuneración (art. 58 del Código del Trabajo).`);
+        }
+
+        const movimientos = [];
+        const inicioContrato = fecha(t.contrato_inicio);
+        if (inicioContrato >= inicio && inicioContrato <= fin) movimientos.push(`Ingresa el ${fechaCorta(inicioContrato)}`);
+        for (const f of finiquitos.filter(x => x.user_personal_info_id === t.id)) {
+            if (f.status === 'signed') movimientos.push(`Finiquito firmado: termina el ${fechaCorta(f.fecha_termino)}`);
+            else advertencias.push(`Finiquito en borrador con término el ${fechaCorta(f.fecha_termino)}: si se firma, recalcule la liquidación.`);
+        }
+
+        return {
+            employee_id: t.id,
+            nombre:      `${t.name || ''} ${t.lastname || ''}`.trim(),
+            rut:         t.document_number,
+            empresa:     empresa?.business_name || null,
+            payroll_id:  liq?.id || null,
+            status:      liq?.status || null,
+            novedades: {
+                dias_ausencia:       r.diasAusencia,
+                minutos_atraso:      r.minutosAtraso,
+                monto_horas_extra:   r.montoHorasExtra,
+                dias_licencia:       r.diasLicencia,
+                dias_licencia_descuento: r.diasLicenciaSinGoce,
+                descuento_prestamos: r.descuentoPrestamos,
+            },
+            licencias: n.licencias.map(l => ({
+                id: l.id, status: l.status, folio: l.folio, tipo: TIPOS_LICENCIA[l.tipo_licencia] || `Tipo ${l.tipo_licencia}`,
+                fecha_inicio: fecha(l.fecha_inicio), fecha_fin: fecha(l.fecha_fin),
+            })),
+            horas_extra_pendientes: horasPendientes.map(h => ({ id: h.id, horas: parseFloat(h.horas) || 0, monto: parseFloat(h.monto) || 0 })),
+            prestamos: n.prestamos.map(p => ({ id: p.id, descripcion: p.descripcion, cuota: parseFloat(p.cuota_mensual) || 0,
+                cuota_numero: (p.cuotas_pagadas || 0) + 1, cuotas_total: p.cuotas_total })),
+            movimientos,
+            pendientes,
+            advertencias,
+            desactualizada: liq ? diferenciasConLiquidacion(liq, r) : [],
+        };
+    });
+
+    const conNovedades = (f) => Object.values(f.novedades).some(v => v > 0) || f.pendientes.length || f.movimientos.length;
+    return {
+        trabajadores: filas.sort((a, b) => a.nombre.localeCompare(b.nombre)),
+        resumen: {
+            trabajadores:   filas.length,
+            con_novedades:  filas.filter(conNovedades).length,
+            pendientes:     filas.reduce((s, f) => s + f.pendientes.length, 0),
+            advertencias:   filas.reduce((s, f) => s + f.advertencias.length, 0),
+            desactualizadas: filas.filter(f => f.desactualizada.length && f.status === 'draft').length,
+            aprobadas_desactualizadas: filas.filter(f => f.desactualizada.length && f.status && f.status !== 'draft').length,
+        },
+    };
+};
+
+/**
+ * GET /api/proceso-mes/novedades?year=&month=
+ */
+const novedades = async (req, res) => {
+    try {
+        const periodo = await resolverPeriodo(req.db, req.query);
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
+        const data = await construirNovedades(req.db, periodo);
+        return res.status(200).json({ success: true, periodo: { ...periodo, nombre: nombrePeriodo(periodo.year, periodo.month) }, ...data });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al obtener las novedades del mes.', error: error.message });
+    }
 };
 
 /**
@@ -106,7 +225,7 @@ const estado = async (req, res) => {
         const { year, month } = periodo;
         const anterior = shiftMonth(year, month, -1);
 
-        const [trabajadores, liquidaciones, previas, proceso, generalValues, eventos, empresas, plantillas, sinContrato, validacion] = await Promise.all([
+        const [trabajadores, liquidaciones, previas, proceso, generalValues, eventos, empresas, plantillas, sinContrato, validacion, novedadesMes] = await Promise.all([
             trabajadoresDelPeriodo(req.db, periodo),
             req.db('monthly_payrolls').where(periodo)
                 .select('id', 'employee_id', 'status', 'liquido_a_pagar', 'company_id', 'employee_data'),
@@ -135,7 +254,9 @@ const estado = async (req, res) => {
                 })
                 .select('u.id', 'u.name', 'u.lastname'),
             validarArchivos(req.db, periodo).catch(() => ({})),
+            construirNovedades(req.db, periodo).catch(() => null),
         ]);
+        const desactualizadaPor = Object.fromEntries((novedadesMes?.trabajadores || []).map(n => [n.employee_id, n.desactualizada]));
         const conPlantilla = new Set(plantillas.map(p => p.user_personal_info_id));
 
         const liqPorEmpleado = Object.fromEntries(liquidaciones.map(l => [l.employee_id, l]));
@@ -155,6 +276,7 @@ const estado = async (req, res) => {
                 status:      liq?.status || null,
                 sin_plantilla: !conPlantilla.has(t.id),
                 errores_archivos: liq ? (validacion[liq.id]?.errores || []) : [],
+                novedades_cambiadas: liq ? (desactualizadaPor[t.id] || []) : [],
                 liquido,
                 liquido_anterior: ant,
                 variacion: liquido !== null && ant ? Math.round(((liquido - ant) / ant) * 1000) / 10 : null,
@@ -201,6 +323,7 @@ const estado = async (req, res) => {
                 con_errores_archivos: filas.filter(f => f.errores_archivos?.length).length,
                 borradores_con_errores: filas.filter(f => f.status === 'draft' && f.errores_archivos?.length).length,
             },
+            novedades: novedadesMes ? novedadesMes.resumen : null,
             sin_contrato: sinContrato.map(u => ({ employee_id: u.id, nombre: `${u.name || ''} ${u.lastname || ''}`.trim() })),
             archivos: {
                 banco:    ultimoEvento('archivo_banco'),
@@ -354,4 +477,4 @@ const reabrir = async (req, res) => {
     }
 };
 
-module.exports = { estado, calcularTodas, aprobarTodas, desaprobarTodas, pagarTodas, cerrar, reabrir, trabajadoresDelPeriodo };
+module.exports = { estado, novedades, construirNovedades, calcularTodas, aprobarTodas, desaprobarTodas, pagarTodas, cerrar, reabrir, trabajadoresDelPeriodo };

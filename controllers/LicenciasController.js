@@ -338,4 +338,4 @@ const previewSubsidio = async (req, res) => {
     }
 };
 
-module.exports = { index, show, create, update, changeStatus, destroy, byEmployee, tipos, previewSubsidio };
+module.exports = { index, show, create, update, changeStatus, destroy, byEmployee, tipos, previewSubsidio, TIPOS_LICENCIA };

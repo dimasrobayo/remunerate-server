@@ -8,6 +8,7 @@ const auth = passport.authenticate('jwt', { session: false });
 // Proceso del mes: estado de los pasos, acciones masivas, cierre y reapertura
 module.exports = (app) => {
     app.get('/api/proceso-mes/estado',    auth, requirePermission('variables', 'list'),       ProcesoMesController.estado);
+    app.get('/api/proceso-mes/novedades', auth, requirePermission('variables', 'list'),       ProcesoMesController.novedades);
     app.post('/api/proceso-mes/calcular', auth, requirePermission('liquidations', 'create'),  ProcesoMesController.calcularTodas);
     app.post('/api/proceso-mes/aprobar',  auth, requirePermission('liquidations', 'approve'), ProcesoMesController.aprobarTodas);
     app.post('/api/proceso-mes/desaprobar', auth, requireRole('admin'),                     ProcesoMesController.desaprobarTodas);

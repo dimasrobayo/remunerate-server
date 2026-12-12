@@ -7,7 +7,7 @@ const { calcularLiquidacion: calcularMotor, totalCargas, diasContratadosEnPeriod
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 const { asegurarAbierto, responderSiCerrado, registrarEvento } = require('../utils/periodoCerrado');
 const { lotesDeLiquidacion, marcarLotesPagados } = require('../utils/banco/lotes');
-const { diasLicenciaEnPeriodo } = require('../utils/licencias');
+const { cargarNovedades, resumirNovedades, limitesMes } = require('../utils/novedades');
 
 /**
  * Calcula la liquidación de un empleado para un período (year/month)
@@ -107,63 +107,21 @@ const calculate = async (req, res) => {
                 : Promise.resolve(null),
         ]);
 
-        // Descuento automático de préstamos activos
-        const prestamosActivos = await req.db('user_prestamos')
-            .where('user_personal_info_id', parseInt(userId))
-            .where('status', 'activo')
-            .whereNull('deleted_at');
-        const descuentoPrestamos = prestamosActivos.reduce((sum, p) => sum + parseFloat(p.cuota_mensual), 0);
-
-        // Horas extra aprobadas del período
-        const horasExtra = await req.db('user_horas_extra')
-            .where('user_personal_info_id', parseInt(userId))
-            .where('year',   parseInt(year))
-            .where('month',  parseInt(month))
-            .where('status', 'aprobado')
-            .whereNull('deleted_at');
-        const montoHorasExtra = horasExtra.reduce((sum, h) => sum + parseFloat(h.monto || 0), 0);
-
-        // Ausencias injustificadas del período
-        const ausencias = await req.db('user_asistencia')
-            .where('user_personal_info_id', parseInt(userId))
-            .where('year',  parseInt(year))
-            .where('month', parseInt(month))
-            .where('tipo', 'ausencia')
-            .where('con_justificacion', 0)
-            .whereNull('deleted_at');
-        const diasAusencia = ausencias.reduce((s, a) => s + parseFloat(a.dias || 0), 0);
-
-        // Atrasos injustificados del período
-        const atrasos = await req.db('user_asistencia')
-            .where('user_personal_info_id', parseInt(userId))
-            .where('year',  parseInt(year))
-            .where('month', parseInt(month))
-            .where('tipo', 'atraso')
-            .where('con_justificacion', 0)
-            .whereNull('deleted_at');
-        const minutosAtraso = atrasos.reduce((s, a) => s + parseInt(a.minutos_atraso || 0), 0);
-
-        // Licencias médicas autorizadas/pagadas que se solapan con el período
-        const periodoInicio = new Date(parseInt(year), parseInt(month) - 1, 1);
-        const periodoFin    = new Date(parseInt(year), parseInt(month), 0); // último día del mes
-
-        const licencias = await req.db('user_licencias_medicas')
-            .where('user_personal_info_id', parseInt(userId))
-            .whereIn('status', ['autorizada', 'pagada'])
-            .whereNull('deleted_at')
-            .where('fecha_inicio', '<=', periodoFin.toISOString().slice(0, 10))
-            .where('fecha_fin',    '>=', periodoInicio.toISOString().slice(0, 10));
-
         // Empleador del contrato: CCAF (reparto del 7% de salud) y tasa de accidentes del trabajo
         const empresa = contract.company_id
             ? await req.db('sys_companies').where('id', contract.company_id).first()
             : null;
 
-        // Días de licencia: los que paga el subsidio se descuentan; la carencia (3 primeros días de
-        // licencias de 10 días o menos) solo la paga la empresa si así está configurada
-        const { diasLicencia, diasLicenciaSinGoce } = diasLicenciaEnPeriodo(licencias, parseInt(year), parseInt(month), {
+        // Novedades del mes (préstamos, horas extra aprobadas, inasistencias, atrasos y licencias
+        // autorizadas o pagadas). La carencia de las licencias solo la paga la empresa si así está configurada.
+        const novedadesMes = (await cargarNovedades(req.db, { year: parseInt(year), month: parseInt(month) }, [userId]))[parseInt(userId)];
+        const {
+            descuentoPrestamos, montoHorasExtra, diasAusencia, minutosAtraso, diasLicencia, diasLicenciaSinGoce,
+            licenciasVigentes: licencias,
+        } = resumirNovedades(novedadesMes, { year: parseInt(year), month: parseInt(month) }, {
             empresaPagaCarencia: !!empresa?.licencia_paga_carencia,
         });
+        const periodoInicio = new Date(parseInt(year), parseInt(month) - 1, 1);
 
         // Días de contrato en el período: ingreso o finiquito dentro del mes
         // Solo un finiquito firmado termina la relación laboral (el borrador es una simulación)
@@ -385,9 +343,11 @@ const aprobarRegistro = async (db, record, userId = null) => {
         approved_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
     });
 
+    // Los mismos préstamos que descontó el cálculo (activos y con inicio hasta el fin del mes)
     const prestamos = await db('user_prestamos')
         .where({ user_personal_info_id: record.employee_id, status: 'activo' })
-        .whereNull('deleted_at');
+        .whereNull('deleted_at')
+        .where(q => q.whereNull('fecha_inicio').orWhere('fecha_inicio', '<=', limitesMes(record.year, record.month).fin));
 
     for (const p of prestamos) {
         const yaRegistrado = await db('user_prestamos_cuotas')
