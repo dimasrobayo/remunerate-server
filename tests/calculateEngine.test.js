@@ -620,3 +620,45 @@ describe('calcularLiquidacion — tasas AFP del período', () => {
         expect(resumen.aportesEmpleador.faltantes).toContain('tasas_afp');
     });
 });
+
+// ─── Licencia médica: SIS y Expectativa de Vida sobre la RIMA ────────────────
+
+describe('calcularLiquidacion — aportes durante licencia médica', () => {
+    const sueldo = { sueldo_base: 1000000, tipo_contrato: 'indefinido', fecha_inicio: '2024-01-01' };
+    const gv = { ...generalValues, seguro_invalidez_sobrevivencia: 1.78, expectativa_vida: 0.72, rentabilidad_protegida: 0.9 };
+    const afp = { name: 'AFP Provida', value: 11.45, equivalencia_previred: '08' };
+    const conTasas = { ...parametros, tasasAfp: { '08': { nombre: 'Provida', trabajador: 11.45, empleador: 0.1 } } };
+    const calc = (nov) => calcularLiquidacion([sueldoPT, ...legales], sueldo, healthPension, gv, afp, saludInstitution, nov, conTasas).resumen;
+
+    test('licencia parcial: SIS y EV sobre días trabajados + RIMA/30 × días de licencia; RP y 0,1% solo días trabajados', () => {
+        const r = calc({ diasLicencia: 10, diasLicenciaSinGoce: 10, rima: 900000 });
+        // RI días trabajados = 1.000.000 − 10/30 → 666.667 ; base licencia = 900.000/30 × 10 = 300.000
+        expect(r.baseLicencia).toBe(300000);
+        expect(r.aportesEmpleador.sis).toBe(Math.round((r.baseImponibleAfp + 300000) * 0.0178));
+        expect(r.aportesEmpleador.expectativaVida).toBe(Math.round((r.baseImponibleAfp + 300000) * 0.0072));
+        expect(r.aportesEmpleador.rentabilidadProtegida).toBe(Math.round(r.baseImponibleAfp * 0.009));
+        expect(r.aportesEmpleador.afpEmpleador).toBe(Math.round(r.baseImponibleAfp * 0.001));
+    });
+
+    test('licencia de mes completo: SIS > 0 (Previred rechaza SIS = 0 con movimiento 3); RP y 0,1% en 0', () => {
+        const r = calc({ diasLicencia: 30, diasLicenciaSinGoce: 30, rima: 1000000 });
+        expect(r.rentaImponible).toBe(0);
+        expect(r.aportesEmpleador.sis).toBe(17800);
+        expect(r.aportesEmpleador.expectativaVida).toBe(7200);
+        expect(r.aportesEmpleador.rentabilidadProtegida).toBe(0);
+        expect(r.aportesEmpleador.afpEmpleador).toBe(0);
+    });
+
+    test('sin liquidación del mes anterior: estima la RIMA con el sueldo mensual y lo informa', () => {
+        const r = calc({ diasLicencia: 30, diasLicenciaSinGoce: 30 });
+        expect(r.aportesEmpleador.sis).toBe(17800);
+        expect(r.aportesEmpleador.faltantes).toContain('rima');
+    });
+
+    test('la base con licencia respeta el tope imponible AFP', () => {
+        const r = calcularLiquidacion([sueldoPT, ...legales], { ...sueldo, sueldo_base: 5000000 }, healthPension, gv, afp, saludInstitution,
+            { diasLicencia: 10, diasLicenciaSinGoce: 10, rima: 5000000 }, conTasas).resumen;
+        const tope = Math.round(generalValues.tope_imponible_afp * generalValues.value_uf);
+        expect(r.baseImponibleAfp + r.baseLicencia).toBe(tope);
+    });
+});

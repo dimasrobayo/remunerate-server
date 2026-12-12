@@ -195,6 +195,21 @@ const calculate = async (req, res) => {
             contract.fecha_inicio, finiquito?.fecha_termino, parseInt(year), parseInt(month)
         );
 
+        // RIMA: renta imponible del mes anterior (base del SIS y Expectativa de Vida en los días de licencia)
+        let rima = 0;
+        if (diasLicenciaSinGoce > 0) {
+            const mesAnterior = parseInt(month) === 1 ? { year: parseInt(year) - 1, month: 12 } : { year: parseInt(year), month: parseInt(month) - 1 };
+            const previa = await req.db('monthly_payrolls')
+                .where({ employee_id: parseInt(userId), ...mesAnterior })
+                .orderByRaw("FIELD(status, 'paid', 'approved', 'draft')")
+                .first();
+            if (previa) {
+                let r = null;
+                try { r = JSON.parse(previa.calculation_details || '{}').resumen?.rentaImponible; } catch (_) { r = null; }
+                rima = parseFloat(r ?? previa.total_haberes_imponibles) || 0;
+            }
+        }
+
         // Las novedades entran al motor: horas extra suman y días no trabajados restan
         // a la base imponible, antes de calcular AFP, salud, cesantía e impuesto.
         const { templates: calculatedTemplates, resumen } = calcularMotor(
@@ -205,7 +220,7 @@ const calculate = async (req, res) => {
             afpInstitution,
             saludInstitution,
             {
-                diasContratados, montoHorasExtra, diasAusencia, diasLicencia, diasLicenciaSinGoce, minutosAtraso,
+                diasContratados, montoHorasExtra, diasAusencia, diasLicencia, diasLicenciaSinGoce, minutosAtraso, rima,
                 empresa: empresa && {
                     tieneCcaf:      !!empresa.sys_institutions_id_ccaf,
                     tasaAccidentes: parseFloat(empresa.cotizacion_mutual) || 0,

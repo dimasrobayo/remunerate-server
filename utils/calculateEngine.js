@@ -481,15 +481,28 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
     const empresa   = novedades.empresa || {};
     const tasa      = (campo) => (generalValues?.[campo] === null || generalValues?.[campo] === undefined ? null : num(generalValues[campo]));
     const faltantes = [];
-    const aporte = (aplica, campo) => {
+    // Licencia médica: el SIS y la Expectativa de Vida los sigue pagando el empleador sobre la renta
+    // imponible del mes anterior (RIMA) por los días de licencia: [RI días trabajados + RIMA/30 × días
+    // de licencia] × tasa, con tope AFP. La Rentabilidad Protegida y el 0,1 % AFP no (los paga la
+    // entidad del subsidio). Fuente: Previred, campo 29; guía Reforma Previsional 2026.
+    const diasSubsidio = num(novedades.diasLicenciaSinGoce);
+    let rima = num(novedades.rima);
+    if (diasSubsidio > 0 && !rima) {
+        rima = haberesAfectosMensual;   // sin liquidación del mes anterior: se estima con el sueldo mensual
+        faltantes.push('rima');
+    }
+    const baseLicencia = diasSubsidio > 0
+        ? Math.max(0, Math.min(Math.round(rima / DIAS_MES * diasSubsidio), topPension - baseImponibleAfp))
+        : 0;
+    const aporte = (aplica, campo, conLicencia = false) => {
         if (!aplica) return 0;
         const t = tasa(campo);
         if (t === null) { faltantes.push(campo); return 0; }
-        return Math.round(baseImponibleAfp * (t / 100));
+        return Math.round((baseImponibleAfp + (conLicencia ? baseLicencia : 0)) * (t / 100));
     };
     const aportesEmpleador = {
-        sis:                   aporte(reglas.pagaSis, 'seguro_invalidez_sobrevivencia'),
-        expectativaVida:       aporte(reglas.pagaExpectativaVida, 'expectativa_vida'),
+        sis:                   aporte(reglas.pagaSis, 'seguro_invalidez_sobrevivencia', true),
+        expectativaVida:       aporte(reglas.pagaExpectativaVida, 'expectativa_vida', true),
         rentabilidadProtegida: aporte(reglas.pagaRentabilidad, 'rentabilidad_protegida'),
         cesantia:              Math.round(baseImponibleCesantia * (cesantia.empleador / 100)),
         // Aporte del empleador a la cuenta individual de la AFP (Ley 21.735): activos y pensionados
@@ -544,6 +557,7 @@ const calcularLiquidacion = (payrollTemplates, contract, healthPension, generalV
             cesantia,
             salud,
             aportesEmpleador,
+            baseLicencia,
             tasaAfp: {
                 trabajador: pctAfp,
                 empleador:  tasaAfpPeriodo ? tasaAfpPeriodo.empleador : 0,
