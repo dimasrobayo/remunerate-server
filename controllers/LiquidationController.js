@@ -7,6 +7,7 @@ const { calcularLiquidacion: calcularMotor, totalCargas, diasContratadosEnPeriod
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 const { asegurarAbierto, responderSiCerrado, registrarEvento } = require('../utils/periodoCerrado');
 const { lotesDeLiquidacion, marcarLotesPagados } = require('../utils/banco/lotes');
+const { diasLicenciaEnPeriodo } = require('../utils/licencias');
 
 /**
  * Calcula la liquidación de un empleado para un período (year/month)
@@ -153,35 +154,16 @@ const calculate = async (req, res) => {
             .where('fecha_inicio', '<=', periodoFin.toISOString().slice(0, 10))
             .where('fecha_fin',    '>=', periodoInicio.toISOString().slice(0, 10));
 
-        // Tipos con goce parcial (3 días cargo empleador): 1, 2, 3, 8, 10, 11
-        const TIPOS_CON_GOCE = [1, 2, 3, 8, 10, 11];
-
-        let diasLicencia        = 0;
-        let diasLicenciaSinGoce = 0;
-
-        for (const lic of licencias) {
-            const licInicio = new Date(lic.fecha_inicio);
-            const licFin    = new Date(lic.fecha_fin);
-
-            // Recortar al período del mes
-            const efectivoInicio = licInicio < periodoInicio ? periodoInicio : licInicio;
-            const efectivoFin    = licFin    > periodoFin    ? periodoFin    : licFin;
-
-            const diasEnMes = Math.round((efectivoFin - efectivoInicio) / (1000 * 60 * 60 * 24)) + 1;
-            if (diasEnMes <= 0) continue;
-
-            const diasConGoce = TIPOS_CON_GOCE.includes(parseInt(lic.tipo_licencia))
-                ? Math.min(parseInt(lic.dias_con_goce) || 3, diasEnMes)
-                : 0;
-
-            diasLicencia        += diasEnMes;
-            diasLicenciaSinGoce += Math.max(0, diasEnMes - diasConGoce);
-        }
-
         // Empleador del contrato: CCAF (reparto del 7% de salud) y tasa de accidentes del trabajo
         const empresa = contract.company_id
             ? await req.db('sys_companies').where('id', contract.company_id).first()
             : null;
+
+        // Días de licencia: los que paga el subsidio se descuentan; la carencia (3 primeros días de
+        // licencias de 10 días o menos) solo la paga la empresa si así está configurada
+        const { diasLicencia, diasLicenciaSinGoce } = diasLicenciaEnPeriodo(licencias, parseInt(year), parseInt(month), {
+            empresaPagaCarencia: !!empresa?.licencia_paga_carencia,
+        });
 
         // Días de contrato en el período: ingreso o finiquito dentro del mes
         // Solo un finiquito firmado termina la relación laboral (el borrador es una simulación)

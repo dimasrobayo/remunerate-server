@@ -4,6 +4,8 @@
  * El subsidio se calcula como promedio de los últimos 3 meses de remuneración imponible.
  */
 
+const { diasCarencia } = require('../utils/licencias');
+
 const TIPOS_LICENCIA = {
     1:  'Enfermedad o accidente común',
     2:  'Prórroga licencia tipo 1',
@@ -153,10 +155,10 @@ const create = async (req, res) => {
         }
 
         const { remuneracionPromedio, subsidioDiario } = await calcularSubsidio(req.db, user_personal_info_id, fecha_inicio);
-        const montoSubsidioTotal = subsidioDiario * diasTotales;
 
-        // Días con goce: tipos 1,2,3,8,10,11 tienen 3 días con cargo al empleador
-        const diasConGoce = [1, 2, 3, 8, 10, 11].includes(parseInt(tipo_licencia)) ? Math.min(3, diasTotales) : 0;
+        // Días de carencia (no cubiertos por el subsidio): 3 primeros de licencias de 10 días o menos
+        const diasConGoce = diasCarencia({ tipo_licencia, fecha_inicio, fecha_fin });
+        const montoSubsidioTotal = subsidioDiario * Math.max(0, diasTotales - diasConGoce);
 
         const [id] = await req.db('user_licencias_medicas').insert({
             user_personal_info_id,
@@ -206,9 +208,8 @@ const update = async (req, res) => {
         const diasTotales = calcularDias(fi, ff);
 
         const { remuneracionPromedio, subsidioDiario } = await calcularSubsidio(req.db, licencia.user_personal_info_id, fi);
-        const montoSubsidioTotal = subsidioDiario * diasTotales;
-        const diasConGoce = [1, 2, 3, 8, 10, 11].includes(parseInt(tipo_licencia || licencia.tipo_licencia))
-            ? Math.min(3, diasTotales) : 0;
+        const diasConGoce = diasCarencia({ tipo_licencia: tipo_licencia || licencia.tipo_licencia, fecha_inicio: fi, fecha_fin: ff });
+        const montoSubsidioTotal = subsidioDiario * Math.max(0, diasTotales - diasConGoce);
 
         await req.db('user_licencias_medicas').where('id', req.params.id).update({
             tipo_licencia:         parseInt(tipo_licencia || licencia.tipo_licencia),

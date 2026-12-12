@@ -77,6 +77,7 @@ class Companies extends BaseModel {
         banco_codigo: { type: ['integer', 'null'] },
         numero_cuenta: { type: ['string', 'null'], maxLength: 30 },
         tipo_cuenta: { type: ['string', 'null'], maxLength: 20 },
+        licencia_paga_carencia: { type: 'boolean' },
         created_at: { type: 'string', format: 'date-time' },
         updated_at: { type: 'string', format: 'date-time' },
         deleted_at: { type: 'string', maxLength: 45 }
