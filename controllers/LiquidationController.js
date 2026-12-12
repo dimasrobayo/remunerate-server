@@ -6,6 +6,7 @@ const Institutions      = require('../models/Institutions');
 const { calcularLiquidacion: calcularMotor, totalCargas, diasContratadosEnPeriodo } = require('../utils/calculateEngine');
 const { getParametrosLegales, ParametrosLegalesError } = require('../utils/parametrosLegales');
 const { asegurarAbierto, responderSiCerrado, registrarEvento } = require('../utils/periodoCerrado');
+const { lotesDeLiquidacion, marcarLotesPagados } = require('../utils/banco/lotes');
 
 /**
  * Calcula la liquidación de un empleado para un período (year/month)
@@ -435,6 +436,11 @@ const aprobarRegistro = async (db, record, userId = null) => {
  * Las pagadas no se desaprueban (el dinero ya se transfirió).
  */
 const desaprobarRegistro = async (db, record) => {
+    // Si ya está en un archivo del banco, el banco pagaría el monto anterior: anular el lote primero
+    const lotes = await lotesDeLiquidacion(db, record.id);
+    if (lotes.length) {
+        throw new Error(`Está en el lote de pago #${lotes.map(l => l.id).join(', #')}: anúlelo en el paso Pago antes de desaprobar.`);
+    }
     const cuotas = await db('user_prestamos_cuotas').where('payroll_id', record.id);
     for (const c of cuotas) {
         const p = await db('user_prestamos').where('id', c.prestamo_id).first();
@@ -454,10 +460,14 @@ const desaprobarRegistro = async (db, record) => {
 };
 
 /** Marca como pagada una liquidación aprobada. */
-const pagarRegistro = (db, record) => MonthlyPayroll.bindKnex(db).query().patchAndFetchById(record.id, {
-    status:    'paid',
-    paid_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
-});
+const pagarRegistro = async (db, record) => {
+    const updated = await MonthlyPayroll.bindKnex(db).query().patchAndFetchById(record.id, {
+        status:    'paid',
+        paid_date: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    });
+    await marcarLotesPagados(db, record.id);
+    return updated;
+};
 
 /**
  * PUT /api/liquidations/:id/unapprove — vuelve una liquidación aprobada a borrador (solo administrador).
@@ -471,6 +481,10 @@ const unapprove = async (req, res) => {
             return res.status(400).json({ success: false, message: record.status === 'paid'
                 ? 'Una liquidación pagada no se puede desaprobar.'
                 : `No se puede desaprobar una liquidación en estado '${record.status}'.` });
+        }
+        const lotes = await lotesDeLiquidacion(req.db, record.id);
+        if (lotes.length) {
+            return res.status(409).json({ success: false, message: `Está en el lote de pago #${lotes.map(l => l.id).join(', #')}: anúlelo en el paso Pago antes de desaprobar.` });
         }
         const updated = await desaprobarRegistro(req.db, record);
         await registrarEvento(req.db, { year: record.year, month: record.month, tipo: 'desaprobacion', userId: req.user?.id || null, detalle: `Liquidación ${record.id}` });

@@ -1,308 +1,285 @@
+/**
+ * Pago de remuneraciones al banco: un archivo por empresa (cuenta de origen de la empresa),
+ * con las liquidaciones APROBADAS del período (las pagadas ya se pagaron).
+ *
+ * Cada descarga crea un lote de pago (pagos_lotes + pagos_lote_detalle). Una liquidación no
+ * puede estar en dos lotes vigentes: para volver a generar hay que reemplazar el lote anterior.
+ *
+ * GET  /api/banco/revision?year=&month=                       revisión por empresa
+ * GET  /api/banco/download?year=&month=&company_id=[&reemplazar=1]
+ * GET  /api/banco/lotes?year=&month=
+ * POST /api/banco/lotes/:id/anular  { motivo }                 (admin)
+ */
+const crypto = require('crypto');
+const { cargarLiquidacionesAprobadas, agruparPorEmpresa } = require('../utils/nominaPeriodo');
+const { filasTrabajador, erroresEmpresa, armarArchivo } = require('../utils/banco/generador');
+const { formatoParaBanco } = require('../utils/banco/formatos');
+const { separarRut } = require('../utils/previred/generador');
+const { nombrePeriodo } = require('../utils/procesoService');
 const { registrarEvento } = require('../utils/periodoCerrado');
-/**
- * Genera archivos de pago masivo para bancos chilenos.
- *
- * El formato del archivo depende del banco de la empresa (cuenta origen),
- * configurado en sys_companies.banco_codigo.
- *
- * Formatos soportados:
- *  - ESTANDAR  : Banco de Chile, BCI, BICE, Security, Falabella, Ripley, Consorcio, HSBC
- *  - SANTANDER : TXT posicional (ancho fijo)
- *  - ESTADO    : CSV con cabecera especial
- *  - SCOTIABANK: CSV separado por coma
- *  - ITAU      : TXT posicional con layout propio
- */
+const { leerPeriodo } = require('./PreviredController');
 
-const BANK_CODES = {
-    1:   'Banco de Chile',
-    2:   'Banco Internacional',
-    9:   'Banco BCI',
-    12:  'Banco del Estado de Chile',
-    14:  'Scotiabank Chile',
-    16:  'Banco de Crédito e Inversiones',
-    28:  'Banco BICE',
-    31:  'HSBC Bank Chile',
-    37:  'Banco Santander Chile',
-    39:  'Itaú Chile',
-    49:  'Banco Security',
-    51:  'Banco Falabella',
-    53:  'Banco Ripley',
-    55:  'Banco Consorcio',
-    504: 'BBVA',
-};
+const LISTA_BANCOS = 1;
+const LISTA_FORMAS_PAGO = 19;
+const VIGENTES = ['generado', 'pagado'];
+const pesos = (n) => `$${Math.round(n).toLocaleString('es-CL')}`;
 
-const TIPO_CUENTA_CODES = {
-    cuenta_corriente: '1',
-    cuenta_vista:     '2',
-};
-
-/**
- * Determina el grupo de formato según el banco de la empresa.
- */
-const getFormato = (bancoCodigo) => {
-    const code = parseInt(bancoCodigo);
-    if (code === 37)  return 'SANTANDER';
-    if (code === 12)  return 'ESTADO';
-    if (code === 14)  return 'SCOTIABANK';
-    if (code === 39)  return 'ITAU';
-    return 'ESTANDAR'; // Chile, BCI, BICE, Security, Falabella, Ripley, Consorcio, HSBC, BBVA
-};
-
-/**
- * Formatea RUT chileno: "12345678-9" → "12345678" y "9"
- */
-const parseRut = (rut = '') => {
-    const clean = rut.replace(/\./g, '').replace('-', '');
-    return { num: clean.slice(0, -1), dv: clean.slice(-1) };
-};
-
-/**
- * Rellena con espacios a la derecha hasta largo fijo (para formatos posicionales).
- */
-const pad = (val, len, right = true) => {
-    const s = String(val ?? '').slice(0, len);
-    return right ? s.padEnd(len) : s.padStart(len);
-};
-
-// ─── Generadores por formato ──────────────────────────────────────────────────
-
-const buildEstandar = (company, rows) => {
-    const HEADER = 'RUT_EMPRESA;NOMBRE_EMPRESA;RUT_TRABAJADOR;DV;NOMBRE_TRABAJADOR;BANCO_DESTINO;TIPO_CUENTA;NUMERO_CUENTA;MONTO;REFERENCIA';
-    const lines  = [HEADER];
-    for (const r of rows) {
-        const { num, dv } = parseRut(r.rut);
-        lines.push([
-            company.national_identifier || '',
-            company.business_name       || '',
-            num,
-            dv,
-            r.nombre,
-            r.banco_codigo,
-            TIPO_CUENTA_CODES[r.tipo_cuenta] || r.tipo_cuenta || '',
-            r.numero_cuenta,
-            r.monto,
-            r.referencia,
-        ].join(';'));
+/** Catálogos de bancos y formas de pago (listas configurables del tenant). */
+const cargarCatalogos = async (db) => {
+    const valores = await db('sys_values_lists')
+        .whereIn('sys_lists_id', [LISTA_BANCOS, LISTA_FORMAS_PAGO])
+        .whereNull('deleted_at')
+        .select('id', 'sys_lists_id', 'item', 'name', 'value_a');
+    const bancos = {};
+    const formas = {};
+    for (const v of valores) {
+        if (v.sys_lists_id === LISTA_BANCOS) bancos[v.id] = { nombre: v.name, codigo: parseInt(v.value_a, 10) || 0 };
+        else formas[v.id] = { item: v.item, nombre: v.name, nomina: parseInt(v.value_a, 10) === 1 };
     }
-    return lines.join('\n');
+    const nombrePorCodigo = {};
+    for (const b of Object.values(bancos)) if (b.codigo && !nombrePorCodigo[b.codigo]) nombrePorCodigo[b.codigo] = b.nombre;
+    return { bancos, formas, nombrePorCodigo };
 };
 
-const buildSantander = (company, rows, year, month) => {
-    // Formato posicional Santander: cada campo ocupa ancho fijo, sin separador
-    const mes = String(month).padStart(2, '0');
-    const lines = [];
-    // Registro de cabecera
-    lines.push(
-        'H' +
-        pad(company.national_identifier || '', 12) +
-        pad(company.business_name || '', 40) +
-        pad(`${mes}${year}`, 6) +
-        pad(rows.length, 6, false)
-    );
-    for (const r of rows) {
-        const { num, dv } = parseRut(r.rut);
-        lines.push(
-            'D' +
-            pad(num, 10)  +
-            pad(dv, 1)    +
-            pad(r.nombre, 40) +
-            pad(r.banco_codigo, 3, false) +
-            pad(TIPO_CUENTA_CODES[r.tipo_cuenta] || '1', 1) +
-            pad(r.numero_cuenta, 20) +
-            pad(r.monto, 12, false) +
-            pad(r.referencia, 20)
-        );
-    }
-    // Registro de totales
-    const totalMonto = rows.reduce((s, r) => s + r.monto, 0);
-    lines.push('T' + pad(rows.length, 6, false) + pad(totalMonto, 15, false));
-    return lines.join('\n');
-};
+/** Liquidaciones del período con sus filas de pago y validaciones. */
+const prepararPagos = async (db, periodo, companyId = null, opciones = {}) => {
+    const items = await cargarLiquidacionesAprobadas(db, periodo, companyId, opciones);
+    if (items.length === 0) return [];
+    const ids = [...new Set(items.map(it => it.trabajador.employee_id))];
+    const [pagos, catalogos, enLotes] = await Promise.all([
+        db('user_payment_method').whereIn('user_personal_info_id', ids).orderBy('id'),
+        cargarCatalogos(db),
+        db('pagos_lote_detalle as d').join('pagos_lotes as l', 'l.id', 'd.lote_id')
+            .whereIn('d.payroll_id', items.map(it => it.trabajador.payroll_id))
+            .whereIn('l.status', VIGENTES)
+            .select('d.payroll_id', 'd.monto', 'l.id as lote_id', 'l.status', 'l.created_at'),
+    ]);
 
-const buildEstado = (company, rows, year, month) => {
-    // Banco Estado: cabecera con datos empresa + detalle CSV
-    const mes = String(month).padStart(2, '0');
-    const lines = [];
-    lines.push(`EMPRESA;${company.national_identifier || ''};${company.business_name || ''};${mes}/${year}`);
-    lines.push('RUT;DV;NOMBRE;BANCO;TIPO_CTA;NRO_CTA;MONTO');
-    for (const r of rows) {
-        const { num, dv } = parseRut(r.rut);
-        lines.push([num, dv, r.nombre, r.banco_codigo, r.tipo_cuenta, r.numero_cuenta, r.monto].join(';'));
-    }
-    return lines.join('\n');
-};
-
-const buildScotiabank = (company, rows) => {
-    // Scotiabank: separador coma, sin cabecera de empresa
-    const HEADER = 'RUT,DV,NOMBRE,BANCO,TIPO_CUENTA,NUMERO_CUENTA,MONTO,REFERENCIA';
-    const lines  = [HEADER];
-    for (const r of rows) {
-        const { num, dv } = parseRut(r.rut);
-        lines.push([num, dv, r.nombre, r.banco_codigo, r.tipo_cuenta, r.numero_cuenta, r.monto, r.referencia].join(','));
-    }
-    return lines.join('\n');
-};
-
-const buildItau = (company, rows, year, month) => {
-    // Itaú: posicional, layout propio
-    const mes = String(month).padStart(2, '0');
-    const lines = [];
-    lines.push('01' + pad(company.national_identifier || '', 12) + pad(`${mes}${year}`, 6));
-    for (const r of rows) {
-        const { num, dv } = parseRut(r.rut);
-        lines.push(
-            '02' +
-            pad(num, 12) +
-            pad(dv, 1)   +
-            pad(r.nombre, 35) +
-            pad(r.banco_codigo, 3, false) +
-            pad(TIPO_CUENTA_CODES[r.tipo_cuenta] || '1', 1) +
-            pad(r.numero_cuenta, 20) +
-            pad(r.monto, 12, false)
-        );
-    }
-    const totalMonto = rows.reduce((s, r) => s + r.monto, 0);
-    lines.push('09' + pad(rows.length, 6, false) + pad(totalMonto, 14, false));
-    return lines.join('\n');
-};
-
-// ─── Helpers comunes ──────────────────────────────────────────────────────────
-
-const buildRows = async (liquidaciones, req, year, month) => {
-    const mes = String(month).padStart(2, '0');
-    const rows = [];
-    for (const liq of liquidaciones) {
-        const employee = liq.employee_data ? JSON.parse(liq.employee_data) : {};
-        const payment  = await req.db('user_payment_method')
-            .where('user_personal_info_id', liq.employee_id)
-            .first();
-
-        if (!payment?.current_account_number) continue;
-
-        rows.push({
-            rut:          employee.document_number || '',
-            nombre:       `${employee.name || ''} ${employee.lastname || ''}`.trim(),
-            banco_codigo: payment.bank || '',
-            tipo_cuenta:  payment.type_payment_method || '',
-            numero_cuenta: payment.current_account_number,
-            monto:        Math.round(parseFloat(liq.liquido_a_pagar) || 0),
-            referencia:   `SUELDO ${mes}/${year}`,
-            status:       liq.status,
+    return items.map((it) => {
+        const t = it.trabajador;
+        const loteDe = enLotes.filter(l => l.payroll_id === t.payroll_id);
+        if (it.status === 'paid') {
+            return { ...it, filas: [], errores: [], advertencias: [], lotes: loteDe, nota: 'pagada' };
+        }
+        const r = filasTrabajador({
+            trabajador: t,
+            liquido:    it.liquidacion.totales.liquido,
+            pagos:      pagos.filter(p => p.user_personal_info_id === t.employee_id),
+            bancos:     catalogos.bancos,
+            formas:     catalogos.formas,
         });
-    }
-    return rows;
+        if (loteDe.length) {
+            const enLote = loteDe.reduce((s, l) => s + (parseFloat(l.monto) || 0), 0);
+            const total = r.filas.reduce((s, f) => s + f.monto, 0);
+            r.advertencias.push(`Ya está en el lote #${loteDe[0].lote_id}${enLote !== total ? ` por ${pesos(enLote)} (hoy ${pesos(total)}): reemplace el lote` : ''}.`);
+        }
+        return { ...it, ...r, lotes: loteDe };
+    });
 };
 
-// ─── Controllers ─────────────────────────────────────────────────────────────
-
 /**
- * GET /api/banco/preview?year=2026&month=4
+ * GET /api/banco/revision?year=&month=
  */
-const preview = async (req, res) => {
+const revision = async (req, res) => {
     try {
-        const { year, month } = req.query;
-        if (!year || !month) {
-            return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
-        }
+        const periodo = leerPeriodo(req.query);
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
 
-        const company = await req.db('sys_companies').first();
+        const [items, empresas, catalogos, lotes] = await Promise.all([
+            prepararPagos(req.db, periodo, null, { incluirBorradores: true }),
+            req.db('sys_companies').whereNull('deleted_at'),
+            cargarCatalogos(req.db),
+            req.db('pagos_lotes').where(periodo).orderBy('id', 'desc'),
+        ]);
+        const codigosValidos = new Set(Object.keys(catalogos.nombrePorCodigo).map(Number));
 
-        const liquidaciones = await req.db('monthly_payrolls')
-            .where({ year, month })
-            .whereIn('status', ['approved', 'paid']);
+        const grupos = agruparPorEmpresa(items.map(it => ({
+            companyId:    it.companyId,
+            status:       it.status,
+            trabajador:   it.trabajador,
+            lineas:       it.filas,
+            errores:      it.errores,
+            advertencias: it.nota === 'pagada' ? ['Ya pagada: no va en el archivo.'] : it.advertencias,
+        })), empresas);
 
-        if (liquidaciones.length === 0) {
-            return res.status(200).json({ success: true, data: [], banco: null });
-        }
-
-        const result = await Promise.all(liquidaciones.map(async (liq) => {
-            const employee = liq.employee_data ? JSON.parse(liq.employee_data) : {};
-            const payment  = await req.db('user_payment_method')
-                .where('user_personal_info_id', liq.employee_id)
-                .first();
-
+        const data = grupos.map((g) => {
+            const empresa = empresas.find(e => e.id === g.company_id);
+            const formato = empresa ? formatoParaBanco(empresa.banco_codigo) : null;
+            const errEmpresa = empresa ? erroresEmpresa(empresa, codigosValidos) : [];
+            const porPagar = items.filter(it => it.companyId === g.company_id && it.status === 'approved');
+            const filas = porPagar.flatMap(it => it.filas);
+            const detalle = [];
+            if (empresa?.banco_codigo) {
+                detalle.push(`Cuenta de origen: ${catalogos.nombrePorCodigo[empresa.banco_codigo] || `banco ${empresa.banco_codigo}`} ${empresa.numero_cuenta || ''}`.trim());
+            }
+            if (formato) detalle.push(`Formato: ${formato.nombre}${formato.validado ? '' : ' — sin validar con el banco'}`);
+            detalle.push(`${filas.length} pago(s) por ${pesos(filas.reduce((s, f) => s + f.monto, 0))}`);
             return {
-                payroll_id:    liq.id,
-                rut:           employee.document_number || '',
-                nombre:        `${employee.name || ''} ${employee.lastname || ''}`.trim(),
-                banco_codigo:  payment?.bank || '',
-                banco_nombre:  BANK_CODES[payment?.bank] || `Banco ${payment?.bank || '?'}`,
-                tipo_cuenta:   payment?.type_payment_method || '',
-                numero_cuenta: payment?.current_account_number || '',
-                monto:         Math.round(parseFloat(liq.liquido_a_pagar) || 0),
-                status:        liq.status,
-                tiene_cuenta:  !!payment?.current_account_number,
+                ...g,
+                errores_empresa: errEmpresa,
+                detalle,
+                lotes: lotes.filter(l => l.company_id === g.company_id),
+                listo: g.listo && errEmpresa.length === 0 && filas.length > 0,
             };
-        }));
+        });
 
         return res.status(200).json({
             success: true,
-            data: result,
-            banco: company ? {
-                codigo:    company.banco_codigo || null,
-                nombre:    BANK_CODES[company.banco_codigo] || null,
-                formato:   company.banco_codigo ? getFormato(company.banco_codigo) : null,
-                cuenta:    company.numero_cuenta || null,
-                tipo:      company.tipo_cuenta   || null,
-                configurado: !!(company.banco_codigo && company.numero_cuenta),
-            } : null,
+            periodo: { ...periodo, nombre: nombrePeriodo(periodo.year, periodo.month) },
+            borradores: items.filter(it => it.status === 'draft').length,
+            data,
         });
     } catch (error) {
-        return res.status(500).json({ success: false, message: error.message });
+        return res.status(500).json({ success: false, message: 'Error al revisar el pago al banco.', error: error.message });
     }
 };
 
 /**
- * GET /api/banco/download?year=2026&month=4
+ * GET /api/banco/download?year=&month=&company_id=[&reemplazar=1]
  */
 const download = async (req, res) => {
     try {
-        const { year, month } = req.query;
-        if (!year || !month) {
-            return res.status(400).json({ success: false, message: 'year y month son requeridos.' });
+        const periodo = leerPeriodo(req.query);
+        const companyId = parseInt(req.query.company_id, 10);
+        if (!periodo || !companyId) {
+            return res.status(400).json({ success: false, message: 'year, month y company_id son requeridos.' });
         }
+        const nombre = nombrePeriodo(periodo.year, periodo.month);
 
-        const company = await req.db('sys_companies').first();
+        const [empresa, catalogos] = await Promise.all([
+            req.db('sys_companies').where('id', companyId).first(),
+            cargarCatalogos(req.db),
+        ]);
+        const errEmpresa = erroresEmpresa(empresa, new Set(Object.keys(catalogos.nombrePorCodigo).map(Number)));
+        if (errEmpresa.length) return res.status(422).json({ success: false, message: errEmpresa.join(' '), errores: errEmpresa });
 
-        if (!company?.banco_codigo || !company?.numero_cuenta) {
-            return res.status(400).json({
+        const items = (await prepararPagos(req.db, periodo, companyId)).filter(it => it.status === 'approved');
+        if (items.length === 0) {
+            return res.status(404).json({ success: false, message: `No hay liquidaciones aprobadas por pagar de ${empresa.business_name} en ${nombre}.` });
+        }
+        const conErrores = items.filter(it => it.errores.length);
+        if (conErrores.length) {
+            return res.status(422).json({
                 success: false,
-                message: 'La empresa no tiene configurado el banco y número de cuenta. Configure estos datos en Empresas → Configuración.',
+                message: `${conErrores.length} trabajador(es) con errores: corríjalos antes de descargar.`,
+                errores: conErrores.map(it => ({ ...it.trabajador, errores: it.errores })),
             });
         }
 
-        const liquidaciones = await req.db('monthly_payrolls')
-            .where({ year, month })
-            .whereIn('status', ['approved', 'paid']);
-
-        if (liquidaciones.length === 0) {
-            return res.status(404).json({ success: false, message: 'No hay liquidaciones aprobadas para el período.' });
+        const conFilas = items.filter(it => it.filas.length);
+        const filas = conFilas.flatMap(it => it.filas.map(f => ({ ...f, payroll_id: it.trabajador.payroll_id, employee_id: it.trabajador.employee_id })));
+        if (filas.length === 0) {
+            return res.status(404).json({ success: false, message: 'Ningún trabajador se paga por transferencia en este período.' });
         }
 
-        const rows    = await buildRows(liquidaciones, req, year, month);
-        const formato = getFormato(company.banco_codigo);
-
-        let content;
-        switch (formato) {
-            case 'SANTANDER':  content = buildSantander(company, rows, year, month);  break;
-            case 'ESTADO':     content = buildEstado(company, rows, year, month);     break;
-            case 'SCOTIABANK': content = buildScotiabank(company, rows);              break;
-            case 'ITAU':       content = buildItau(company, rows, year, month);       break;
-            default:           content = buildEstandar(company, rows);                break;
+        // Control de duplicados: una liquidación en un lote vigente no se vuelve a pagar
+        const lotesPrevios = [...new Set(conFilas.flatMap(it => it.lotes.map(l => l.lote_id)))];
+        if (lotesPrevios.length) {
+            const previos = await req.db('pagos_lotes').whereIn('id', lotesPrevios);
+            if (previos.some(l => l.status === 'pagado')) {
+                return res.status(409).json({ success: false, message: `Hay liquidaciones en un lote ya pagado (#${previos.filter(l => l.status === 'pagado').map(l => l.id).join(', #')}). No se puede generar de nuevo.` });
+            }
+            if (req.query.reemplazar !== '1') {
+                return res.status(409).json({
+                    success: false,
+                    puede_reemplazar: true,
+                    lotes: lotesPrevios,
+                    message: `Ya se generó el lote #${lotesPrevios.join(', #')} con estas liquidaciones. Si lo reemplaza, el archivo anterior queda anulado: no lo cargue en el banco.`,
+                });
+            }
         }
 
-        const mes      = String(month).padStart(2, '0');
-        const banco    = BANK_CODES[company.banco_codigo]?.replace(/\s+/g, '_') || 'Banco';
-        const filename = `PagoBanco_${banco}_${year}_${mes}.txt`;
+        const formato = formatoParaBanco(empresa.banco_codigo);
+        const contenido = armarArchivo(formato, empresa, filas, periodo);
+        const mm = String(periodo.month).padStart(2, '0');
+        const rut = separarRut(empresa.national_identifier).numero || companyId;
+        const total = filas.reduce((s, f) => s + f.monto, 0);
+        const userId = req.user?.id || null;
 
-        await registrarEvento(req.db, { year: parseInt(year, 10), month: parseInt(month, 10), tipo: 'archivo_banco', companyId: company.id, userId: req.user?.id || null, detalle: `${filename} · ${rows.length} trabajadores · formato sin validar` });
-        res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-        return res.send('\uFEFF' + content);
+        const loteId = await req.db.transaction(async (trx) => {
+            if (lotesPrevios.length) {
+                await trx('pagos_lotes').whereIn('id', lotesPrevios).where('status', 'generado')
+                    .update({ status: 'anulado', motivo_anulacion: 'Reemplazado por un nuevo archivo' });
+            }
+            const [id] = await trx('pagos_lotes').insert({
+                ...periodo,
+                company_id:     companyId,
+                formato:        formato.id,
+                banco_origen:   parseInt(empresa.banco_codigo, 10),
+                cuenta_origen:  String(empresa.numero_cuenta || '').trim(),
+                cantidad:       filas.length,
+                total,
+                archivo_hash:   crypto.createHash('sha256').update(contenido).digest('hex'),
+                created_by:     userId,
+            });
+            const archivo = `PagoRemuneraciones_${rut}_${periodo.year}${mm}_lote${id}.${formato.tipo === 'separado' ? 'csv' : 'txt'}`;
+            await trx('pagos_lotes').where('id', id).update({ archivo_nombre: archivo });
+            await trx('pagos_lote_detalle').insert(filas.map(f => ({
+                lote_id:       id,
+                payroll_id:    f.payroll_id,
+                employee_id:   f.employee_id,
+                rut:           `${f.rut}-${f.dv}`,
+                nombre:        String(f.nombre).slice(0, 150),
+                banco_codigo:  f.banco,
+                tipo_cuenta:   f.tipo,
+                numero_cuenta: f.numero_cuenta,
+                monto:         f.monto,
+            })));
+            return id;
+        });
+        const lote = await req.db('pagos_lotes').where('id', loteId).first();
 
+        await registrarEvento(req.db, { ...periodo, tipo: 'archivo_banco', companyId, userId,
+            detalle: `${lote.archivo_nombre} · ${filas.length} pagos · ${pesos(total)}${lotesPrevios.length ? ` · reemplaza lote #${lotesPrevios.join(', #')}` : ''}${formato.validado ? '' : ' · formato sin validar'}` });
+        res.setHeader('Content-Type', 'text/plain; charset=us-ascii');
+        res.setHeader('Content-Disposition', `attachment; filename="${lote.archivo_nombre}"`);
+        res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
+        return res.send(Buffer.from(contenido, 'ascii'));
     } catch (error) {
-        return res.status(500).json({ success: false, message: error.message });
+        return res.status(500).json({ success: false, message: 'Error al generar el archivo del banco.', error: error.message });
     }
 };
 
-module.exports = { preview, download };
+/**
+ * GET /api/banco/lotes?year=&month=
+ */
+const lotes = async (req, res) => {
+    try {
+        const periodo = leerPeriodo(req.query);
+        if (!periodo) return res.status(400).json({ success: false, message: 'Período inválido.' });
+        const data = await req.db('pagos_lotes as l')
+            .leftJoin('sys_companies as e', 'e.id', 'l.company_id')
+            .leftJoin('users as u', 'u.id', 'l.created_by')
+            .leftJoin('user_personal_info as p', 'p.id', 'u.user_personal_info_id')
+            .where({ 'l.year': periodo.year, 'l.month': periodo.month })
+            .orderBy('l.id', 'desc')
+            .select('l.*', 'e.business_name as empresa', req.db.raw("TRIM(CONCAT(COALESCE(p.name,''),' ',COALESCE(p.lastname,''))) as usuario"));
+        return res.status(200).json({ success: true, data });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al listar los lotes de pago.', error: error.message });
+    }
+};
+
+/**
+ * POST /api/banco/lotes/:id/anular  { motivo }
+ * Solo lotes generados (no pagados): libera sus liquidaciones para un nuevo archivo.
+ */
+const anularLote = async (req, res) => {
+    try {
+        const motivo = String(req.body?.motivo || '').trim();
+        if (!motivo) return res.status(400).json({ success: false, message: 'Indique el motivo de la anulación.' });
+        const lote = await req.db('pagos_lotes').where('id', parseInt(req.params.id, 10)).first();
+        if (!lote) return res.status(404).json({ success: false, message: 'Lote no encontrado.' });
+        if (lote.status !== 'generado') {
+            return res.status(400).json({ success: false, message: `El lote #${lote.id} está ${lote.status}: solo se anulan lotes generados.` });
+        }
+        await req.db('pagos_lotes').where('id', lote.id).update({ status: 'anulado', motivo_anulacion: motivo.slice(0, 255) });
+        await registrarEvento(req.db, { year: lote.year, month: lote.month, tipo: 'anulacion_lote', companyId: lote.company_id,
+            userId: req.user?.id || null, detalle: `Lote #${lote.id} anulado: ${motivo}` });
+        return res.status(200).json({ success: true, message: `Lote #${lote.id} anulado.` });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Error al anular el lote.', error: error.message });
+    }
+};
+
+module.exports = { revision, download, lotes, anularLote, prepararPagos, cargarCatalogos };
